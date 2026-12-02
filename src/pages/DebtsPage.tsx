@@ -1,0 +1,306 @@
+import { useCallback, useEffect, useState } from "react";
+import { DEBT_STATUS_LABEL, debtsApi, type Debt, type DebtStatus, type DebtSummary } from "../debts";
+import { IconBanknote, IconSearch, IconWallet } from "../icons";
+import { formatRupiah } from "../products";
+import { formatDate, digitsOnly, useToast } from "../ui";
+import { Modal } from "../ui";
+
+export default function DebtsPage() {
+  const toast = useToast();
+  const [rows, setRows] = useState<Debt[]>([]);
+  const [summary, setSummary] = useState<DebtSummary | null>(null);
+  const [status, setStatus] = useState<DebtStatus | "ALL">("ALL");
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [detail, setDetail] = useState<Debt | null>(null);
+  const [paying, setPaying] = useState<Debt | null>(null);
+  const [amount, setAmount] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    Promise.all([
+      debtsApi.list(status === "ALL" ? null : status, search),
+      debtsApi.summary(),
+    ])
+      .then(([debtRows, debtSummary]) => {
+        setRows(debtRows);
+        setSummary(debtSummary);
+      })
+      .catch((err) => toast("error", String(err)))
+      .finally(() => setLoading(false));
+  }, [status, search, toast]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(load, 180);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  const openPay = (debt: Debt) => {
+    setPaying(debt);
+    setAmount(String(debt.amount - debt.paid));
+  };
+
+  const submitPay = async () => {
+    if (!paying) return;
+    const value = Number(digitsOnly(amount));
+    if (value <= 0) return toast("error", "Nominal pembayaran harus lebih dari nol.");
+    if (value > paying.amount - paying.paid) {
+      return toast("error", "Nominal melebihi sisa utang.");
+    }
+    setSaving(true);
+    try {
+      await debtsApi.pay(paying.id, value);
+      toast("success", "Pembayaran utang dicatat.");
+      setPaying(null);
+      setAmount("");
+      load();
+    } catch (err) {
+      toast("error", String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const outstanding = summary?.outstanding ?? 0;
+
+  return (
+    <div className="page">
+      <header className="page-head">
+        <div>
+          <h1>Utang</h1>
+          <p>Pantau piutang pelanggan dan catat pembayaran.</p>
+        </div>
+      </header>
+
+      <div className="stat-grid">
+        <div className="card stat-card">
+          <div className="stat-icon amber"><IconWallet size={18} /></div>
+          <div>
+            <p className="stat-label">Total Piutang</p>
+            <p className="stat-value">{formatRupiah(outstanding)}</p>
+          </div>
+        </div>
+        <div className="card stat-card">
+          <div className="stat-icon brand"><IconBanknote size={18} /></div>
+          <div>
+            <p className="stat-label">Belum Bayar</p>
+            <p className="stat-value">{summary?.unpaidCount ?? 0}</p>
+          </div>
+        </div>
+        <div className="card stat-card">
+          <div className="stat-icon blue"><IconBanknote size={18} /></div>
+          <div>
+            <p className="stat-label">Dibayar Sebagian</p>
+            <p className="stat-value">{summary?.partialCount ?? 0}</p>
+          </div>
+        </div>
+        <div className="card stat-card">
+          <div className="stat-icon green"><IconBanknote size={18} /></div>
+          <div>
+            <p className="stat-label">Lunas</p>
+            <p className="stat-value">{summary?.paidCount ?? 0}</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="toolbar">
+        <div className="search-box">
+          <IconSearch size={15} />
+          <input
+            className="input"
+            placeholder="Cari invoice atau pelanggan..."
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
+        <div className="filter-pills">
+          {(["ALL", "UNPAID", "PARTIAL", "PAID"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={status === value ? "active" : ""}
+              onClick={() => setStatus(value)}
+            >
+              {value === "ALL" ? "Semua" : DEBT_STATUS_LABEL[value]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <section className="card">
+        {loading ? (
+          <div className="loading-row"><span className="spinner" /> Memuat utang...</div>
+        ) : rows.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-icon"><IconWallet size={30} /></div>
+            <p className="empty-title">Tidak ada catatan utang</p>
+            <p className="empty-description">Transaksi dengan metode utang akan tercatat di sini.</p>
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Invoice</th>
+                  <th>Pelanggan</th>
+                  <th className="num">Total Utang</th>
+                  <th className="num">Dibayar</th>
+                  <th className="num">Sisa</th>
+                  <th>Status</th>
+                  <th className="num">Tanggal</th>
+                  <th className="actions">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((debt) => {
+                  const remaining = debt.amount - debt.paid;
+                  return (
+                    <tr key={debt.id}>
+                      <td>
+                        <button type="button" className="card-link mono" onClick={() => setDetail(debt)}>
+                          {debt.invoice}
+                        </button>
+                      </td>
+                      <td>
+                        <p style={{ fontWeight: 600 }}>{debt.customerName}</p>
+                        <p className="small muted">{debt.customerPhone ?? "-"}</p>
+                      </td>
+                      <td className="num">{formatRupiah(debt.amount)}</td>
+                      <td className="num">{formatRupiah(debt.paid)}</td>
+                      <td className="num" style={{ fontWeight: 600, color: remaining > 0 ? "var(--amber)" : "var(--green)" }}>
+                        {formatRupiah(remaining)}
+                      </td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            debt.status === "PAID"
+                              ? "badge-success"
+                              : debt.status === "PARTIAL"
+                                ? "badge-warning"
+                                : "badge-danger"
+                          }`}
+                        >
+                          {DEBT_STATUS_LABEL[debt.status]}
+                        </span>
+                      </td>
+                      <td className="num nowrap small">{formatDate(debt.createdAt)}</td>
+                      <td className="actions">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={debt.status === "PAID"}
+                          onClick={() => openPay(debt)}
+                        >
+                          Bayar
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <Modal
+        open={paying !== null}
+        title="Bayar Utang"
+        subtitle={paying ? `${paying.customerName} · ${paying.invoice}` : undefined}
+        onClose={() => setPaying(null)}
+      >
+        {paying ? (
+          <div className="stack">
+            <div className="payment-total">
+              <span>Sisa utang</span>
+              <strong>{formatRupiah(paying.amount - paying.paid)}</strong>
+            </div>
+            <label className="field">
+              <span>Nominal pembayaran</span>
+              <input
+                className="input"
+                inputMode="numeric"
+                value={amount}
+                onChange={(event) => setAmount(digitsOnly(event.target.value))}
+                autoFocus
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void submitPay();
+                }}
+              />
+            </label>
+            <div className="quick-amounts">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setAmount(String(paying.amount - paying.paid))}
+              >
+                Lunasi
+              </button>
+              {[50_000, 100_000, 200_000].map((value) => (
+                <button key={value} type="button" className="btn btn-secondary btn-sm" onClick={() => setAmount(String(value))}>
+                  {formatRupiah(value)}
+                </button>
+              ))}
+            </div>
+            <div className="form-actions">
+              <button type="button" className="btn btn-secondary" onClick={() => setPaying(null)}>Batal</button>
+              <button type="button" className="btn btn-primary" onClick={submitPay} disabled={saving}>
+                {saving ? "Menyimpan..." : "Simpan Pembayaran"}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={detail !== null}
+        title="Detail Utang"
+        subtitle={detail ? detail.invoice : undefined}
+        onClose={() => setDetail(null)}
+        wide
+      >
+        {detail ? (
+          <div className="stack">
+            <div className="row-between">
+              <div>
+                <p style={{ fontWeight: 600 }}>{detail.customerName}</p>
+                <p className="small muted">{detail.customerPhone ?? "-"}</p>
+              </div>
+              <span className={`badge ${detail.status === "PAID" ? "badge-success" : detail.status === "PARTIAL" ? "badge-warning" : "badge-danger"}`}>
+                {DEBT_STATUS_LABEL[detail.status]}
+              </span>
+            </div>
+            <div className="table-wrap card">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th className="num">Qty</th>
+                    <th className="num">Harga</th>
+                    <th className="num">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail.items.map((item, index) => (
+                    <tr key={`${item.name}-${index}`}>
+                      <td>{item.name}</td>
+                      <td className="num">{item.qty}</td>
+                      <td className="num">{formatRupiah(item.price)}</td>
+                      <td className="num">{formatRupiah(item.lineTotal)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="kv"><span>Total transaksi</span><strong>{formatRupiah(detail.transactionTotal)}</strong></div>
+            <div className="kv"><span>Dibayar saat transaksi</span><strong>{formatRupiah(detail.transactionPaid)}</strong></div>
+            <div className="kv"><span>Total utang</span><strong>{formatRupiah(detail.amount)}</strong></div>
+            <div className="kv"><span>Sudah dibayar</span><strong>{formatRupiah(detail.paid)}</strong></div>
+            <div className="kv"><span>Sisa</span><strong className="text-amber">{formatRupiah(detail.amount - detail.paid)}</strong></div>
+          </div>
+        ) : null}
+      </Modal>
+    </div>
+  );
+}

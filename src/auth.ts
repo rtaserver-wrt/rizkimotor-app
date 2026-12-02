@@ -1,0 +1,100 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type Role = "owner" | "admin" | "pegawai";
+
+export type AuthUser = {
+  id: number;
+  username: string;
+  name: string;
+  role: Role;
+  active: boolean;
+};
+
+export type AuthStatus = {
+  needsSetup: boolean;
+  user: AuthUser | null;
+};
+
+export type NewUser = {
+  name: string;
+  username: string;
+  password: string;
+  role: Exclude<Role, "owner">;
+};
+
+export type UpdateUser = {
+  name: string;
+  username: string;
+  role: Role;
+  password: string;
+};
+
+export const ROLE_LABEL: Record<Role, string> = {
+  owner: "Owner",
+  admin: "Admin",
+  pegawai: "Pegawai",
+};
+
+export type ModuleKey =
+  | "dashboard"
+  | "kasir"
+  | "produk"
+  | "kategori"
+  | "barcode"
+  | "transaksi"
+  | "pelanggan"
+  | "utang"
+  | "pengguna"
+  | "pengaturan";
+
+export type Module = {
+  key: ModuleKey;
+  label: string;
+  icon: IconName;
+  roles: Role[];
+};
+
+export type IconName =
+  | "dashboard"
+  | "cart"
+  | "package"
+  | "tag"
+  | "barcode"
+  | "receipt"
+  | "users"
+  | "customer"
+  | "wallet"
+  | "settings";
+
+// Hak akses per modul. Ubah daftar role di sini untuk mengatur menu tiap role.
+export const MODULES: Module[] = [
+  { key: "dashboard", label: "Dashboard", icon: "dashboard", roles: ["owner", "admin"] },
+  { key: "kasir", label: "POS / Kasir", icon: "cart", roles: ["owner", "admin", "pegawai"] },
+  { key: "produk", label: "Produk", icon: "package", roles: ["owner", "admin"] },
+  { key: "kategori", label: "Kategori", icon: "tag", roles: ["owner", "admin"] },
+  { key: "barcode", label: "Cetak Barcode", icon: "barcode", roles: ["owner", "admin"] },
+  { key: "transaksi", label: "Transaksi", icon: "receipt", roles: ["owner", "admin", "pegawai"] },
+  { key: "pelanggan", label: "Pelanggan", icon: "customer", roles: ["owner", "admin"] },
+  { key: "utang", label: "Utang Piutang", icon: "wallet", roles: ["owner", "admin"] },
+  { key: "pengguna", label: "Pengguna", icon: "users", roles: ["owner"] },
+  { key: "pengaturan", label: "Pengaturan", icon: "settings", roles: ["owner", "admin"] },
+];
+
+export const modulesFor = (role: Role) => MODULES.filter((m) => m.roles.includes(role));
+
+export const authApi = {
+  status: () => invoke<AuthStatus>("auth_status"),
+  setupOwner: (name: string, username: string, password: string) =>
+    invoke<AuthUser>("setup_owner", { name, username, password }),
+  login: (username: string, password: string) =>
+    invoke<AuthUser>("login", { username, password }),
+  logout: () => invoke<void>("logout"),
+  listUsers: () => invoke<AuthUser[]>("list_users"),
+  createUser: (input: NewUser) => invoke<AuthUser>("create_user", { input }),
+  updateUser: (id: number, input: UpdateUser) =>
+    invoke<AuthUser>("update_user", { id, input }),
+  setUserActive: (id: number, active: boolean) =>
+    invoke<void>("set_user_active", { id, active }),
+  changeMyPassword: (oldPassword: string, newPassword: string) =>
+    invoke<void>("change_my_password", { oldPassword, newPassword }),
+};

@@ -1,0 +1,879 @@
+use crate::auth::{require_role, AppState, Role};
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+const MANAGERS: &[Role] = &[Role::Owner, Role::Admin];
+
+pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS categories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            parent_id INTEGER REFERENCES categories(id)
+        );
+        CREATE TABLE IF NOT EXISTS products (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            image TEXT NOT NULL DEFAULT '',
+            category_id INTEGER REFERENCES categories(id),
+            cost_price INTEGER NOT NULL DEFAULT 0 CHECK (cost_price >= 0),
+            sell_price INTEGER NOT NULL DEFAULT 0 CHECK (sell_price >= 0),
+            reseller_price INTEGER CHECK (reseller_price >= 0),
+            stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
+            min_stock INTEGER NOT NULL DEFAULT 0 CHECK (min_stock >= 0),
+            active INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS stock_movements (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL REFERENCES products(id),
+            change INTEGER NOT NULL,
+            stock_after INTEGER NOT NULL,
+            note TEXT NOT NULL,
+            user_name TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );",
+    )?;
+
+    // Migrasi database lama: tambahkan kolom baru bila belum ada.
+    ensure_column(
+        conn,
+        "categories",
+        "parent_id",
+        "ALTER TABLE categories ADD COLUMN parent_id INTEGER REFERENCES categories(id)",
+    )?;
+    ensure_column(
+        conn,
+        "products",
+        "reseller_price",
+        "ALTER TABLE products ADD COLUMN reseller_price INTEGER",
+    )?;
+    ensure_column(
+        conn,
+        "products",
+        "description",
+        "ALTER TABLE products ADD COLUMN description TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "products",
+        "image",
+        "ALTER TABLE products ADD COLUMN image TEXT NOT NULL DEFAULT ''",
+    )?;
+    Ok(())
+}
+
+/// Menambah kolom pada tabel lama tanpa menghapus data yang sudah ada.
+pub(crate) fn ensure_column(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    ddl: &str,
+) -> rusqlite::Result<()> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let columns = stmt
+        .query_map([], |r| r.get::<_, String>(1))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if !columns.iter().any(|c| c == column) {
+        conn.execute_batch(ddl)?;
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    /// Kategori induk; `null` berarti kategori utama.
+    pub parent_id: Option<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Product {
+    pub id: i64,
+    pub code: String,
+    pub name: String,
+    pub category_id: Option<i64>,
+    pub category_name: Option<String>,
+    pub parent_category_name: Option<String>,
+    pub description: String,
+    /// Data URL (data:image/...) atau path gambar produk; kosong berarti tanpa gambar.
+    pub image: String,
+    pub cost_price: i64,
+    pub sell_price: i64,
+    /// Harga khusus reseller; `null` berarti tidak ada harga reseller.
+    pub reseller_price: Option<i64>,
+    pub stock: i64,
+    pub min_stock: i64,
+    pub active: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductInput {
+    pub code: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub image: String,
+    pub category_id: Option<i64>,
+    pub cost_price: i64,
+    pub sell_price: i64,
+    #[serde(default)]
+    pub reseller_price: Option<i64>,
+    /// Stok awal, hanya dipakai saat membuat produk baru.
+    pub stock: i64,
+    pub min_stock: i64,
+    pub active: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StockMovement {
+    pub id: i64,
+    pub change: i64,
+    pub stock_after: i64,
+    pub note: String,
+    pub user_name: String,
+    pub created_at: String,
+}
+
+const PRODUCT_SELECT: &str = "SELECT p.id, p.code, p.name, p.category_id, c.name, pc.name,
+    p.description, p.image, p.cost_price, p.sell_price, p.reseller_price, p.stock, p.min_stock,
+    p.active
+    FROM products p
+    LEFT JOIN categories c ON c.id = p.category_id
+    LEFT JOIN categories pc ON pc.id = c.parent_id";
+
+fn row_to_product(row: &Row) -> rusqlite::Result<Product> {
+    Ok(Product {
+        id: row.get(0)?,
+        code: row.get(1)?,
+        name: row.get(2)?,
+        category_id: row.get(3)?,
+        category_name: row.get(4)?,
+        parent_category_name: row.get(5)?,
+        description: row.get(6)?,
+        image: row.get(7)?,
+        cost_price: row.get(8)?,
+        sell_price: row.get(9)?,
+        reseller_price: row.get(10)?,
+        stock: row.get(11)?,
+        min_stock: row.get(12)?,
+        active: row.get::<_, i64>(13)? != 0,
+    })
+}
+
+fn map_db_error(err: rusqlite::Error, duplicate_msg: &str) -> String {
+    if let rusqlite::Error::SqliteFailure(e, _) = &err {
+        if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE {
+            return duplicate_msg.into();
+        }
+    }
+    err.to_string()
+}
+
+fn validate(input: &ProductInput) -> Result<(), String> {
+    if input.name.trim().is_empty() {
+        return Err("Nama produk wajib diisi.".into());
+    }
+    if input.cost_price < 0 || input.sell_price < 0 {
+        return Err("Harga tidak boleh negatif.".into());
+    }
+    if let Some(reseller) = input.reseller_price {
+        if reseller < 0 {
+            return Err("Harga reseller tidak boleh negatif.".into());
+        }
+    }
+    if input.stock < 0 || input.min_stock < 0 {
+        return Err("Stok tidak boleh negatif.".into());
+    }
+    Ok(())
+}
+
+/// Membuat kode produk berurutan dengan awalan `RM-`, misalnya `RM-0001`.
+/// Nomor diambil dari kode `RM-<angka>` terbesar yang sudah ada.
+fn generate_product_code(conn: &Connection) -> Result<String, String> {
+    let mut stmt = conn
+        .prepare("SELECT code FROM products WHERE code LIKE 'RM-%'")
+        .map_err(|e| e.to_string())?;
+    let codes = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    let mut max = 0i64;
+    for code in codes {
+        let code = code.map_err(|e| e.to_string())?;
+        if code.len() <= 3 || !code[..3].eq_ignore_ascii_case("RM-") {
+            continue;
+        }
+        if let Ok(number) = code[3..].trim().parse::<i64>() {
+            max = max.max(number);
+        }
+    }
+    let mut next = max
+        .checked_add(1)
+        .ok_or_else(|| "Nomor kode produk sudah mencapai batas.".to_string())?;
+    loop {
+        let candidate = format!("RM-{next:04}");
+        let exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM products WHERE code = ?1 COLLATE NOCASE)",
+                params![candidate],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if !exists {
+            return Ok(candidate);
+        }
+        next = next
+            .checked_add(1)
+            .ok_or_else(|| "Nomor kode produk sudah mencapai batas.".to_string())?;
+    }
+}
+
+fn get_product(conn: &Connection, id: i64) -> Result<Product, String> {
+    conn.query_row(&format!("{PRODUCT_SELECT} WHERE p.id = ?1"), params![id], row_to_product)
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Produk tidak ditemukan.".to_string())
+}
+#[tauri::command]
+pub fn list_categories(state: State<AppState>) -> Result<Vec<Category>, String> {
+    require_role(&state, MANAGERS)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    load_categories(&conn)
+}
+
+fn load_categories(conn: &Connection) -> Result<Vec<Category>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id, name, parent_id FROM categories ORDER BY name COLLATE NOCASE")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(Category { id: r.get(0)?, name: r.get(1)?, parent_id: r.get(2)? })
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    Ok(rows)
+}
+
+fn get_category(conn: &Connection, id: i64) -> Result<Category, String> {
+    conn.query_row(
+        "SELECT id, name, parent_id FROM categories WHERE id = ?1",
+        params![id],
+        |r| Ok(Category { id: r.get(0)?, name: r.get(1)?, parent_id: r.get(2)? }),
+    )
+    .optional()
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "Kategori tidak ditemukan.".to_string())
+}
+
+fn check_parent(conn: &Connection, id: Option<i64>, parent_id: Option<i64>) -> Result<(), String> {
+    if parent_id.is_some() && parent_id == id {
+        return Err("Kategori tidak bisa menjadi induk dirinya sendiri.".into());
+    }
+    if let Some(parent) = parent_id {
+        let parent = get_category(conn, parent)?;
+        if parent.parent_id.is_some() {
+            return Err("Sub-kategori tidak bisa memiliki sub-kategori lagi.".into());
+        }
+        if let Some(current) = id {
+            let children: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM categories WHERE parent_id = ?1",
+                    params![current],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            if children > 0 {
+                return Err("Kategori ini masih memiliki sub-kategori sehingga tidak bisa dijadikan sub-kategori.".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn insert_category(conn: &Connection, name: &str, parent_id: Option<i64>) -> Result<Category, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Nama kategori wajib diisi.".into());
+    }
+    check_parent(conn, None, parent_id)?;
+    conn.execute(
+        "INSERT INTO categories (name, parent_id) VALUES (?1, ?2)",
+        params![name, parent_id],
+    )
+    .map_err(|e| map_db_error(e, "Kategori sudah ada."))?;
+    get_category(conn, conn.last_insert_rowid())
+}
+
+fn rename_category(
+    conn: &Connection,
+    id: i64,
+    name: &str,
+    parent_id: Option<i64>,
+) -> Result<Category, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Nama kategori wajib diisi.".into());
+    }
+    get_category(conn, id)?;
+    check_parent(conn, Some(id), parent_id)?;
+    conn.execute(
+        "UPDATE categories SET name = ?1, parent_id = ?2 WHERE id = ?3",
+        params![name, parent_id, id],
+    )
+    .map_err(|e| map_db_error(e, "Kategori sudah ada."))?;
+    get_category(conn, id)
+}
+
+/// Menghapus kategori. Produk yang memakainya menjadi tanpa kategori.
+fn remove_category(conn: &mut Connection, id: i64) -> Result<(), String> {
+    get_category(conn, id)?;
+    let children: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM categories WHERE parent_id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if children > 0 {
+        return Err(format!(
+            "Kategori masih memiliki {children} sub-kategori. Hapus sub-kategori terlebih dahulu."
+        ));
+    }
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute(
+        "UPDATE products SET category_id = NULL WHERE category_id = ?1",
+        params![id],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM categories WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn create_category(
+    state: State<AppState>,
+    name: String,
+    parent_id: Option<i64>,
+) -> Result<Category, String> {
+    require_role(&state, MANAGERS)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    insert_category(&conn, &name, parent_id)
+}
+
+#[tauri::command]
+pub fn update_category(
+    state: State<AppState>,
+    id: i64,
+    name: String,
+    parent_id: Option<i64>,
+) -> Result<Category, String> {
+    require_role(&state, MANAGERS)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    rename_category(&conn, id, &name, parent_id)
+}
+
+#[tauri::command]
+pub fn delete_category(state: State<AppState>, id: i64) -> Result<(), String> {
+    require_role(&state, MANAGERS)?;
+    let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    remove_category(&mut conn, id)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryRow {
+    pub id: i64,
+    pub name: String,
+    pub parent_id: Option<i64>,
+    pub product_count: i64,
+}
+
+/// Daftar kategori beserta jumlah produk (termasuk produk pada sub-kategorinya).
+#[tauri::command]
+pub fn list_categories_with_counts(
+    state: State<AppState>,
+) -> Result<Vec<CategoryRow>, String> {
+    require_role(&state, MANAGERS)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT c.id, c.name, c.parent_id,
+                    (SELECT COUNT(*) FROM products p
+                     WHERE p.category_id = c.id
+                        OR p.category_id IN (SELECT ch.id FROM categories ch WHERE ch.parent_id = c.id))
+             FROM categories c ORDER BY c.name COLLATE NOCASE",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(CategoryRow {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                parent_id: r.get(2)?,
+                product_count: r.get(3)?,
+            })
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    Ok(rows)
+}
+
+#[tauri::command]
+pub fn list_products(state: State<AppState>, search: Option<String>) -> Result<Vec<Product>, String> {
+    require_role(&state, MANAGERS)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    let pattern = format!("%{}%", search.unwrap_or_default().trim());
+    let sql = format!(
+        "{PRODUCT_SELECT} WHERE p.code LIKE ?1 OR p.name LIKE ?1 OR c.name LIKE ?1 OR pc.name LIKE ?1 ORDER BY p.name COLLATE NOCASE"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![pattern], row_to_product)
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    Ok(rows)
+}
+#[tauri::command]
+pub fn create_product(state: State<AppState>, input: ProductInput) -> Result<Product, String> {
+    let user = require_role(&state, MANAGERS)?;
+    let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    insert_product(&mut conn, &user.name, input)
+}
+
+fn insert_product(conn: &mut Connection, user_name: &str, input: ProductInput) -> Result<Product, String> {
+    let mut input = input;
+    validate(&input)?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    if input.code.trim().is_empty() {
+        input.code = generate_product_code(&tx)?;
+    }
+    tx.execute(
+        "INSERT INTO products (code, name, description, image, category_id, cost_price, sell_price,
+                               reseller_price, stock, min_stock, active)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![
+            input.code.trim(),
+            input.name.trim(),
+            input.description.trim(),
+            input.image.trim(),
+            input.category_id,
+            input.cost_price,
+            input.sell_price,
+            input.reseller_price,
+            input.stock,
+            input.min_stock,
+            input.active as i64
+        ],
+    )
+    .map_err(|e| map_db_error(e, "Kode produk sudah dipakai."))?;
+    let id = tx.last_insert_rowid();
+    if input.stock > 0 {
+        tx.execute(
+            "INSERT INTO stock_movements (product_id, change, stock_after, note, user_name)
+             VALUES (?1, ?2, ?2, 'Stok awal', ?3)",
+            params![id, input.stock, user_name],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    get_product(conn, id)
+}
+
+/// Menghapus produk yang tidak pernah dipakai transaksi. Selain itu, gunakan nonaktif.
+#[tauri::command]
+pub fn delete_product(state: State<AppState>, id: i64) -> Result<(), String> {
+    require_role(&state, MANAGERS)?;
+    let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    remove_product(&mut conn, id)
+}
+
+fn remove_product(conn: &mut Connection, id: i64) -> Result<(), String> {
+    get_product(conn, id)?;
+    let used: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sale_items WHERE product_id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if used > 0 {
+        return Err(
+            "Produk sudah pernah terjual sehingga tidak bisa dihapus. Nonaktifkan saja.".into(),
+        );
+    }
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM stock_movements WHERE product_id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM products WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn update_product(state: State<AppState>, id: i64, input: ProductInput) -> Result<Product, String> {
+    require_role(&state, MANAGERS)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    update_product_row(&conn, id, input)
+}
+
+fn update_product_row(conn: &Connection, id: i64, input: ProductInput) -> Result<Product, String> {
+    let mut input = input;
+    if input.code.trim().is_empty() {
+        input.code = get_product(conn, id)?.code;
+    }
+    validate(&input)?;
+    let changed = conn
+        .execute(
+            "UPDATE products SET code = ?1, name = ?2, description = ?3, image = ?4, category_id = ?5,
+                    cost_price = ?6, sell_price = ?7, reseller_price = ?8, min_stock = ?9,
+                    active = ?10, updated_at = datetime('now', 'localtime')
+             WHERE id = ?11",
+            params![
+                input.code.trim(),
+                input.name.trim(),
+                input.description.trim(),
+                input.image.trim(),
+                input.category_id,
+                input.cost_price,
+                input.sell_price,
+                input.reseller_price,
+                input.min_stock,
+                input.active as i64,
+                id
+            ],
+        )
+        .map_err(|e| map_db_error(e, "Kode produk sudah dipakai."))?;
+    if changed == 0 {
+        return Err("Produk tidak ditemukan.".into());
+    }
+    get_product(conn, id)
+}
+
+/// Menambah (delta > 0) atau mengurangi (delta < 0) stok. Stok tidak boleh minus.
+#[tauri::command]
+pub fn adjust_stock(state: State<AppState>, id: i64, delta: i64, note: String) -> Result<Product, String> {
+    let user = require_role(&state, MANAGERS)?;
+    let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    apply_stock_change(&mut conn, &user.name, id, delta, &note)
+}
+
+fn apply_stock_change(
+    conn: &mut Connection,
+    user_name: &str,
+    id: i64,
+    delta: i64,
+    note: &str,
+) -> Result<Product, String> {
+    if delta == 0 {
+        return Err("Jumlah perubahan tidak boleh nol.".into());
+    }
+    let note = if note.trim().is_empty() { "Penyesuaian stok".to_string() } else { note.trim().to_string() };
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let changed = tx
+        .execute(
+            "UPDATE products SET stock = stock + ?1, updated_at = datetime('now', 'localtime')
+             WHERE id = ?2 AND stock + ?1 >= 0",
+            params![delta, id],
+        )
+        .map_err(|e| e.to_string())?;
+    if changed == 0 {
+        let exists: bool = tx
+            .query_row("SELECT EXISTS(SELECT 1 FROM products WHERE id = ?1)", params![id], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        return Err(if exists {
+            "Stok tidak cukup untuk pengurangan ini.".into()
+        } else {
+            "Produk tidak ditemukan.".into()
+        });
+    }
+    let stock_after: i64 = tx
+        .query_row("SELECT stock FROM products WHERE id = ?1", params![id], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO stock_movements (product_id, change, stock_after, note, user_name)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![id, delta, stock_after, note, user_name],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    get_product(conn, id)
+}
+
+#[tauri::command]
+pub fn list_stock_movements(state: State<AppState>, product_id: i64) -> Result<Vec<StockMovement>, String> {
+    require_role(&state, MANAGERS)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, change, stock_after, note, user_name, created_at FROM stock_movements
+             WHERE product_id = ?1 ORDER BY id DESC LIMIT 50",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![product_id], |r| {
+            Ok(StockMovement {
+                id: r.get(0)?,
+                change: r.get(1)?,
+                stock_after: r.get(2)?,
+                note: r.get(3)?,
+                user_name: r.get(4)?,
+                created_at: r.get(5)?,
+            })
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    Ok(rows)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CashierProduct {
+    pub id: i64,
+    pub code: String,
+    pub name: String,
+    pub category_id: Option<i64>,
+    pub category_name: Option<String>,
+    pub parent_category_name: Option<String>,
+    pub description: String,
+    pub image: String,
+    pub sell_price: i64,
+    pub reseller_price: Option<i64>,
+    pub stock: i64,
+    pub min_stock: i64,
+}
+
+/// Daftar produk untuk layar kasir: hanya produk aktif dan tanpa harga beli.
+#[tauri::command]
+pub fn list_cashier_products(
+    state: State<AppState>,
+    search: String,
+) -> Result<Vec<CashierProduct>, String> {
+    require_role(&state, &[Role::Owner, Role::Admin, Role::Pegawai])?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    let pattern = format!("%{}%", search.trim());
+    let mut stmt = conn
+        .prepare(
+            "SELECT p.id, p.code, p.name, p.category_id, c.name, pc.name, p.description, p.image,
+                    p.sell_price, p.reseller_price, p.stock, p.min_stock
+             FROM products p
+             LEFT JOIN categories c ON c.id = p.category_id
+             LEFT JOIN categories pc ON pc.id = c.parent_id
+             WHERE p.active = 1
+               AND (p.code LIKE ?1 OR p.name LIKE ?1 OR c.name LIKE ?1 OR pc.name LIKE ?1)
+             ORDER BY p.name COLLATE NOCASE",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![pattern], |r| {
+            Ok(CashierProduct {
+                id: r.get(0)?,
+                code: r.get(1)?,
+                name: r.get(2)?,
+                category_id: r.get(3)?,
+                category_name: r.get(4)?,
+                parent_category_name: r.get(5)?,
+                description: r.get(6)?,
+                image: r.get(7)?,
+                sell_price: r.get(8)?,
+                reseller_price: r.get(9)?,
+                stock: r.get(10)?,
+                min_stock: r.get(11)?,
+            })
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    Ok(rows)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        conn
+    }
+
+    fn input(code: &str, stock: i64) -> ProductInput {
+        ProductInput {
+            code: code.into(),
+            name: "Kampas rem".into(),
+            description: String::new(),
+            image: String::new(),
+            category_id: None,
+            cost_price: 20_000,
+            sell_price: 35_000,
+            reseller_price: None,
+            stock,
+            min_stock: 2,
+            active: true,
+        }
+    }
+
+    #[test]
+    fn stock_never_goes_negative() {
+        let mut conn = test_db();
+        let p = insert_product(&mut conn, "Owner", input("KR-01", 3)).unwrap();
+        assert_eq!(apply_stock_change(&mut conn, "Admin", p.id, -2, "Terjual").unwrap().stock, 1);
+        assert!(apply_stock_change(&mut conn, "Admin", p.id, -2, "Terlalu banyak").is_err());
+        assert_eq!(get_product(&conn, p.id).unwrap().stock, 1);
+    }
+
+    #[test]
+    fn every_change_is_logged_with_running_balance() {
+        let mut conn = test_db();
+        let p = insert_product(&mut conn, "Owner", input("KR-02", 5)).unwrap();
+        apply_stock_change(&mut conn, "Admin", p.id, 4, "").unwrap();
+        let balances: Vec<(i64, i64)> = conn
+            .prepare("SELECT change, stock_after FROM stock_movements WHERE product_id = ?1 ORDER BY id")
+            .unwrap()
+            .query_map(params![p.id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(balances, vec![(5, 5), (4, 9)]);
+    }
+
+    #[test]
+    fn duplicate_code_and_bad_input_are_rejected() {
+        let mut conn = test_db();
+        insert_product(&mut conn, "Owner", input("KR-03", 0)).unwrap();
+        let dup = insert_product(&mut conn, "Owner", input("kr-03", 0)).err().unwrap();
+        assert_eq!(dup, "Kode produk sudah dipakai.");
+        let mut bad = input("KR-04", 0);
+        bad.sell_price = -1;
+        assert!(insert_product(&mut conn, "Owner", bad).is_err());
+    }
+
+    #[test]
+    fn reseller_price_is_optional() {
+        let mut conn = test_db();
+        let tanpa = insert_product(&mut conn, "Owner", input("KR-10", 0)).unwrap();
+        assert_eq!(tanpa.reseller_price, None);
+
+        let mut dengan = input("KR-11", 0);
+        dengan.reseller_price = Some(30_000);
+        let produk = insert_product(&mut conn, "Owner", dengan).unwrap();
+        assert_eq!(produk.reseller_price, Some(30_000));
+        assert_eq!(produk.sell_price, 35_000);
+
+        let mut negatif = input("KR-12", 0);
+        negatif.reseller_price = Some(-1);
+        assert!(insert_product(&mut conn, "Owner", negatif).is_err());
+    }
+
+    #[test]
+    fn reseller_price_can_be_removed_on_update() {
+        let mut conn = test_db();
+        let mut data = input("KR-13", 0);
+        data.reseller_price = Some(30_000);
+        let produk = insert_product(&mut conn, "Owner", data).unwrap();
+        let mut updated = input("KR-13", 0);
+        updated.reseller_price = None;
+        assert_eq!(get_product(&conn, produk.id).unwrap().reseller_price, Some(30_000));
+        let hasil = update_product_row(&conn, produk.id, updated).unwrap();
+        assert_eq!(hasil.reseller_price, None);
+    }
+
+    #[test]
+    fn empty_code_is_generated_with_rm_prefix() {
+        let mut conn = test_db();
+        let pertama = insert_product(&mut conn, "Owner", input("", 0)).unwrap();
+        assert_eq!(pertama.code, "RM-0001");
+        let kedua = insert_product(&mut conn, "Owner", input("   ", 0)).unwrap();
+        assert_eq!(kedua.code, "RM-0002");
+
+        let ketiga = insert_product(&mut conn, "Owner", input("", 0)).unwrap();
+        assert_eq!(ketiga.code, "RM-0003");
+
+        // Kode manual tetap dipakai apa adanya.
+        let manual = insert_product(&mut conn, "Owner", input("SPR-100", 0)).unwrap();
+        assert_eq!(manual.code, "SPR-100");
+        let lanjut = insert_product(&mut conn, "Owner", input("", 0)).unwrap();
+        assert_eq!(lanjut.code, "RM-0004");
+    }
+
+    #[test]
+    fn generated_code_skips_numbers_already_taken() {
+        let mut conn = test_db();
+        insert_product(&mut conn, "Owner", input("RM-0001", 0)).unwrap();
+        insert_product(&mut conn, "Owner", input("rm-0003", 0)).unwrap();
+        let produk = insert_product(&mut conn, "Owner", input("", 0)).unwrap();
+        assert_eq!(produk.code, "RM-0004");
+    }
+
+    #[test]
+    fn update_keeps_code_when_field_is_empty() {
+        let mut conn = test_db();
+        let produk = insert_product(&mut conn, "Owner", input("KR-40", 0)).unwrap();
+        let mut kosong = input("", 0);
+        kosong.sell_price = 40_000;
+        let hasil = update_product_row(&conn, produk.id, kosong).unwrap();
+        assert_eq!(hasil.code, "KR-40");
+        assert_eq!(hasil.sell_price, 40_000);
+    }
+
+    #[test]
+    fn sub_category_is_optional_and_limited_to_two_levels() {
+        let conn = test_db();
+        let oli = insert_category(&conn, "Oli", None).unwrap();
+        let mesin = insert_category(&conn, "Oli Mesin", Some(oli.id)).unwrap();
+        assert_eq!(mesin.parent_id, Some(oli.id));
+
+        let err = insert_category(&conn, "Terlalu dalam", Some(mesin.id)).err().unwrap();
+        assert!(err.contains("Sub-kategori tidak bisa"));
+
+        let dup = insert_category(&conn, "oli", None).err().unwrap();
+        assert_eq!(dup, "Kategori sudah ada.");
+
+        let renamed = rename_category(&conn, mesin.id, &"Oli Mesin 4T".to_string(), None).unwrap();
+        assert_eq!(renamed.name, "Oli Mesin 4T");
+        assert_eq!(renamed.parent_id, None);
+    }
+
+    #[test]
+    fn category_with_children_cannot_be_deleted() {
+        let mut conn = test_db();
+        let oli = insert_category(&conn, "Oli", None).unwrap();
+        let mesin = insert_category(&conn, "Oli Mesin", Some(oli.id)).unwrap();
+        assert!(remove_category(&mut conn, oli.id).is_err());
+
+        let mut data = input("KR-20", 0);
+        data.category_id = Some(oli.id);
+        let produk = insert_product(&mut conn, "Owner", data).unwrap();
+        assert_eq!(produk.category_name.as_deref(), Some("Oli"));
+
+        remove_category(&mut conn, mesin.id).unwrap();
+        remove_category(&mut conn, oli.id).unwrap();
+        assert_eq!(get_product(&conn, produk.id).unwrap().category_id, None);
+    }
+
+    #[test]
+    fn product_shows_parent_category_name() {
+        let mut conn = test_db();
+        let spare = insert_category(&conn, "Sparepart", None).unwrap();
+        let rem = insert_category(&conn, "Rem", Some(spare.id)).unwrap();
+        let mut data = input("KR-30", 1);
+        data.category_id = Some(rem.id);
+        let produk = insert_product(&mut conn, "Owner", data).unwrap();
+        assert_eq!(produk.category_name.as_deref(), Some("Rem"));
+        assert_eq!(produk.parent_category_name.as_deref(), Some("Sparepart"));
+    }
+}

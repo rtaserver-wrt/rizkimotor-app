@@ -1,0 +1,454 @@
+use crate::settings::Settings;
+
+const ESC: u8 = 0x1b;
+const GS: u8 = 0x1d;
+
+pub struct ReceiptItem {
+    pub name: String,
+    pub qty: i64,
+    pub price: i64,
+    pub total: i64,
+}
+
+pub struct Receipt {
+    pub store_name: String,
+    pub store_address: String,
+    pub store_phone: String,
+    pub footer: String,
+    pub invoice: String,
+    pub date: String,
+    pub cashier: String,
+    /// Nama pelanggan. Kosong berarti tidak dicetak.
+    pub customer: String,
+    pub method: String,
+    /// Label tipe harga, mis. "Reseller". Kosong berarti tidak dicetak.
+    pub price_type: String,
+    /// Label tipe harga, mis. "Reseller". Kosong berarti tidak dicetak.
+    pub items: Vec<ReceiptItem>,
+    pub subtotal: i64,
+    pub discount: i64,
+    pub total: i64,
+    pub paid: i64,
+    pub change: i64,
+    /// Jumlah karakter per baris: 32 untuk kertas 58 mm, 48 untuk 80 mm.
+    pub width: usize,
+}
+
+/// Lebar karakter untuk printer thermal: 58 mm = 32 kolom, 80 mm = 48 kolom.
+pub fn char_width(paper_width: u16) -> usize {
+    if paper_width >= 80 { 48 } else { 32 }
+}
+
+/// Format angka gaya Indonesia: 35000 -> "35.000".
+pub fn money(value: i64) -> String {
+    let negative = value < 0;
+    let digits = value.abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(0x2e as char);
+        }
+        out.push(ch);
+    }
+    if negative { format!("-{out}") } else { out }
+}
+
+fn ascii(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_ascii() && !c.is_control() { c } else { 0x3f as char })
+        .collect()
+}
+
+/// Potong teks agar tidak melebihi lebar kertas.
+fn clip(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        text.to_string()
+    } else {
+        text.chars().take(width.saturating_sub(1)).collect::<String>() + "~"
+    }
+}
+
+/// Baris dua kolom: teks kiri, angka rata kanan.
+fn two_cols(left: &str, right: &str, width: usize) -> String {
+    let right = clip(right, width);
+    let right_len = right.chars().count();
+    let left = clip(left, width.saturating_sub(right_len + 1));
+    let pad = width.saturating_sub(left.chars().count() + right_len);
+    format!("{left}{}{right}", " ".repeat(pad.max(1)))
+}
+
+fn push_line(out: &mut Vec<u8>, text: &str) {
+    out.extend_from_slice(ascii(text).as_bytes());
+    out.push(b'\n');
+}
+
+/// Menyusun struk ESC/POS siap kirim ke printer thermal.
+pub fn render(receipt: &Receipt) -> Vec<u8> {
+    let w = receipt.width.max(24);
+    let mut out: Vec<u8> = Vec::new();
+
+    // Inisialisasi printer (ESC @) dan pusatkan teks.
+    out.extend_from_slice(&[ESC, b'@']);
+    out.extend_from_slice(&[ESC, b'a', 1]);
+    // Teks ganda lebar & tinggi (ESC ! 0x30) untuk nama toko.
+    out.extend_from_slice(&[ESC, b'!', 0x30]);
+    push_line(&mut out, &clip(receipt.store_name.trim(), w / 2));
+    out.extend_from_slice(&[ESC, b'!', 0x00]);
+
+    if !receipt.store_address.trim().is_empty() {
+        push_line(&mut out, &clip(receipt.store_address.trim(), w));
+    }
+    if !receipt.store_phone.trim().is_empty() {
+        push_line(&mut out, &format!("Telp: {}", receipt.store_phone.trim()));
+    }
+
+    out.extend_from_slice(&[ESC, b'a', 0]);
+    push_line(&mut out, &"-".repeat(w));
+    push_line(&mut out, &format!("No   : {}", receipt.invoice));
+    push_line(&mut out, &format!("Tgl  : {}", receipt.date));
+    push_line(&mut out, &format!("Kasir: {}", receipt.cashier));
+    if !receipt.customer.trim().is_empty() {
+        push_line(&mut out, &format!("Pelanggan: {}", receipt.customer));
+    }
+    if !receipt.price_type.trim().is_empty() {
+        push_line(&mut out, &format!("Harga: {}", receipt.price_type));
+    }
+    push_line(&mut out, &"-".repeat(w));
+
+    for item in &receipt.items {
+        for chunk in item.name.split('\n') {
+            push_line(&mut out, &clip(chunk.trim(), w));
+        }
+        let left = format!("  {} x {}", item.qty, money(item.price));
+        push_line(&mut out, &two_cols(&left, &money(item.total), w));
+    }
+
+    push_line(&mut out, &"-".repeat(w));
+    push_line(&mut out, &two_cols("Subtotal", &money(receipt.subtotal), w));
+    if receipt.discount > 0 {
+        push_line(&mut out, &two_cols("Diskon", &format!("-{}", money(receipt.discount)), w));
+    }
+    out.extend_from_slice(&[ESC, b'E', 1]);
+    push_line(&mut out, &two_cols("TOTAL", &money(receipt.total), w));
+    out.extend_from_slice(&[ESC, b'E', 0]);
+    push_line(&mut out, &two_cols(&format!("Bayar ({})", receipt.method), &money(receipt.paid), w));
+    push_line(&mut out, &two_cols("Kembali", &money(receipt.change), w));
+    push_line(&mut out, &"-".repeat(w));
+
+    out.extend_from_slice(&[ESC, b'a', 1]);
+    for line in receipt.footer.lines() {
+        if !line.trim().is_empty() {
+            push_line(&mut out, &clip(line.trim(), w));
+        }
+    }
+    push_line(&mut out, "");
+    push_line(&mut out, "");
+
+    // Potong kertas (GS V 66 0) setelah memberi jarak.
+    out.extend_from_slice(&[GS, b'V', 66, 0]);
+    out
+}
+
+pub fn sample_receipt(settings: &Settings) -> Receipt {
+    Receipt {
+        store_name: settings.store_name.clone(),
+        store_address: settings.store_address.clone(),
+        store_phone: settings.store_phone.clone(),
+        footer: settings.receipt_footer.clone(),
+        invoice: "INV-TEST-0001".into(),
+        date: "01/01/2026 10:00".into(),
+        cashier: "Tes Printer".into(),
+        customer: String::new(),
+        method: "Tunai".into(),
+        price_type: String::new(),
+        items: vec![
+            ReceiptItem { name: "Kampas Rem Depan".into(), qty: 2, price: 35_000, total: 70_000 },
+            ReceiptItem { name: "Oli Mesin 1L".into(), qty: 1, price: 55_000, total: 55_000 },
+        ],
+        subtotal: 125_000,
+        discount: 5_000,
+        total: 120_000,
+        paid: 150_000,
+        change: 30_000,
+        width: char_width(settings.paper_width),
+    }
+}
+
+pub fn list_printers() -> Result<Vec<String>, String> {
+    #[cfg(windows)]
+    {
+        windows_printers()
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(Vec::new())
+    }
+}
+
+/// Mengirim data mentah ke printer sesuai pengaturan.
+pub fn print(settings: &Settings, bytes: &[u8]) -> Result<String, String> {
+    if bytes.is_empty() {
+        return Err("Data struk kosong.".into());
+    }
+    match settings.printer_mode.as_str() {
+        "network" => {
+            print_network(&settings.printer_ip, settings.printer_port, bytes)?;
+            Ok(format!("Struk dikirim ke printer jaringan {}:{}.", settings.printer_ip, settings.printer_port))
+        }
+        _ => {
+            #[cfg(windows)]
+            {
+                windows_print_raw(&settings.printer_name, bytes)?;
+                Ok(format!("Struk dikirim ke printer {}.", settings.printer_name))
+            }
+            #[cfg(not(windows))]
+            {
+                Err("Cetak langsung hanya didukung di Windows. Gunakan mode printer jaringan.".into())
+            }
+        }
+    }
+}
+
+fn print_network(ip: &str, port: u16, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::time::Duration;
+
+    if ip.trim().is_empty() {
+        return Err("Alamat IP printer belum diatur.".into());
+    }
+    let addr = format!("{}:{}", ip.trim(), port);
+    let target = addr
+        .to_socket_addrs()
+        .map_err(|e| format!("Alamat printer tidak valid: {e}"))?
+        .next()
+        .ok_or_else(|| "Alamat printer tidak ditemukan.".to_string())?;
+    let mut stream = TcpStream::connect_timeout(&target, Duration::from_secs(5))
+        .map_err(|e| format!("Gagal terhubung ke printer {addr}: {e}"))?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .map_err(|e| e.to_string())?;
+    stream
+        .write_all(bytes)
+        .and_then(|_| stream.flush())
+        .map_err(|e| format!("Gagal mengirim data ke printer: {e}"))
+}
+
+#[cfg(windows)]
+fn windows_printers() -> Result<Vec<String>, String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Graphics::Printing::{
+        EnumPrintersW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_INFO_4W,
+    };
+
+    let flags = PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS;
+    let mut needed = 0u32;
+    let mut returned = 0u32;
+    // Panggilan pertama hanya untuk mengetahui ukuran buffer yang dibutuhkan.
+    let _ = unsafe {
+        EnumPrintersW(flags, PCWSTR::null(), 4, None, &mut needed, &mut returned)
+    };
+    if needed == 0 {
+        return Ok(Vec::new());
+    }
+    let mut buffer = vec![0u8; needed as usize];
+    unsafe {
+        EnumPrintersW(
+            flags,
+            PCWSTR::null(),
+            4,
+            Some(&mut buffer),
+            &mut needed,
+            &mut returned,
+        )
+        .map_err(|e| format!("Gagal membaca daftar printer: {}", e.message()))?;
+    }
+
+    let mut names = Vec::new();
+    let ptr = buffer.as_ptr() as *const PRINTER_INFO_4W;
+    for i in 0..returned as usize {
+        let info = unsafe { &*ptr.add(i) };
+        if let Ok(name) = unsafe { info.pPrinterName.to_string() } {
+            if !name.trim().is_empty() {
+                names.push(name);
+            }
+        }
+    }
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
+#[cfg(windows)]
+fn windows_print_raw(printer_name: &str, bytes: &[u8]) -> Result<(), String> {
+    use windows::core::{PCWSTR, PWSTR};
+    use windows::Win32::Graphics::Printing::{
+        ClosePrinter, EndDocPrinter, EndPagePrinter, OpenPrinterW, StartDocPrinterW,
+        StartPagePrinter, WritePrinter, DOC_INFO_1W, PRINTER_HANDLE,
+    };
+
+    if printer_name.trim().is_empty() {
+        return Err("Pilih printer Windows terlebih dahulu di Pengaturan.".into());
+    }
+
+    let name: Vec<u16> = printer_name
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut handle = PRINTER_HANDLE::default();
+    unsafe { OpenPrinterW(PCWSTR::from_raw(name.as_ptr()), &mut handle, None) }
+        .map_err(|e| format!("Printer \"{printer_name}\" tidak bisa dibuka: {}", e.message()))?;
+
+    let result = (|| -> Result<(), String> {
+        let mut doc_name: Vec<u16> = "Struk Rizki Motor"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut datatype: Vec<u16> = "RAW".encode_utf16().chain(std::iter::once(0)).collect();
+        let doc = DOC_INFO_1W {
+            pDocName: PWSTR::from_raw(doc_name.as_mut_ptr()),
+            pOutputFile: PWSTR::null(),
+            pDatatype: PWSTR::from_raw(datatype.as_mut_ptr()),
+        };
+
+        let job = unsafe { StartDocPrinterW(handle, 1, &doc) };
+        if job == 0 {
+            return Err(format!("Gagal memulai pekerjaan cetak: {}", std::io::Error::last_os_error()));
+        }
+        let mut page_started = false;
+        let outcome = (|| -> Result<(), String> {
+            if unsafe { StartPagePrinter(handle) }.as_bool() {
+                page_started = true;
+            } else {
+                return Err(format!("Gagal memulai halaman: {}", std::io::Error::last_os_error()));
+            }
+            let mut written = 0u32;
+            let ok = unsafe {
+                WritePrinter(
+                    handle,
+                    bytes.as_ptr() as *const core::ffi::c_void,
+                    bytes.len() as u32,
+                    &mut written,
+                )
+            };
+            if !ok.as_bool() || written as usize != bytes.len() {
+                return Err(format!("Gagal mengirim data ke printer: {}", std::io::Error::last_os_error()));
+            }
+            Ok(())
+        })();
+        if page_started {
+            unsafe {
+                let _ = EndPagePrinter(handle);
+            }
+        }
+        unsafe {
+            let _ = EndDocPrinter(handle);
+        }
+        outcome
+    })();
+
+    unsafe {
+        let _ = ClosePrinter(handle);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn receipt(width: u16) -> Receipt {
+        Receipt {
+            store_name: "Rizki Motor".into(),
+            store_address: "Jl. Raya No. 1".into(),
+            store_phone: "0812".into(),
+            footer: "Terima kasih".into(),
+            invoice: "INV-20260101-0001".into(),
+            date: "01/01/2026 10:00".into(),
+            cashier: "Budi".into(),
+            customer: String::new(),
+            method: "Tunai".into(),
+            price_type: String::new(),
+            items: vec![ReceiptItem {
+                name: "Kampas Rem Depan Original Yamaha".into(),
+                qty: 2,
+                price: 35_000,
+                total: 70_000,
+            }],
+            subtotal: 70_000,
+            discount: 5_000,
+            total: 65_000,
+            paid: 100_000,
+            change: 35_000,
+            width: char_width(width),
+        }
+    }
+
+    /// Mengurai struk menjadi baris teks, dengan melewati perintah ESC/POS.
+    fn printable_lines(bytes: &[u8]) -> Vec<String> {
+        let mut lines = Vec::new();
+        let mut current = String::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b == 0x1b || b == 0x1d {
+                let cmd = bytes.get(i + 1).copied().unwrap_or(0);
+                i += match (b, cmd) {
+                    (0x1b, b'@') => 2,
+                    (0x1d, b'V') => 4,
+                    _ => 3,
+                };
+                continue;
+            }
+            if b == b'\n' {
+                if !current.trim().is_empty() {
+                    lines.push(current.clone());
+                }
+                current.clear();
+            } else if (0x20u8..0x7f).contains(&b) {
+                current.push(b as char);
+            }
+            i += 1;
+        }
+        if !current.trim().is_empty() {
+            lines.push(current);
+        }
+        lines
+    }
+
+    #[test]
+    fn money_uses_indonesian_separator() {
+        assert_eq!(money(0), "0");
+        assert_eq!(money(950), "950");
+        assert_eq!(money(35_000), "35.000");
+        assert_eq!(money(1_250_000), "1.250.000");
+        assert_eq!(money(-5_000), "-5.000");
+    }
+
+    #[test]
+    fn lines_fit_58_and_80_mm_paper() {
+        for paper in [58u16, 80] {
+            let bytes = render(&receipt(paper));
+            for line in printable_lines(&bytes) {
+                let len = line.chars().count();
+                assert!(len <= char_width(paper), "baris terlalu panjang ({len}): {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn receipt_contains_key_fields() {
+        let bytes = render(&receipt(58));
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("RIZKI MOTOR") || text.contains("Rizki Motor"));
+        assert!(text.contains("INV-20260101-0001"));
+        assert!(text.contains("TOTAL"));
+        assert!(text.contains("65.000"));
+        assert!(text.contains("35.000"));
+    }
+
+    #[test]
+    fn non_ascii_is_replaced_not_dropped() {
+        assert_eq!(ascii("Oli 5W-30 ✓"), "Oli 5W-30 ?");
+    }
+}

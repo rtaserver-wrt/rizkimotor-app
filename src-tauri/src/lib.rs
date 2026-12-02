@@ -1,0 +1,62 @@
+mod auth;
+mod customers;
+mod debts;
+mod printer;
+mod products;
+mod sales;
+mod settings;
+
+use tauri::Manager;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let state = auth::AppState::open(app.handle())?;
+            app.manage(state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            auth::auth_status,
+            auth::setup_owner,
+            auth::login,
+            auth::logout,
+            auth::list_users,
+            auth::create_user,
+            auth::update_user,
+            auth::set_user_active,
+            auth::change_my_password,
+            products::list_categories,
+            products::create_category,
+            products::update_category,
+            products::delete_category,
+            products::list_categories_with_counts,
+            products::list_products,
+            products::create_product,
+            products::update_product,
+            products::delete_product,
+            products::adjust_stock,
+            products::list_stock_movements,
+            products::list_cashier_products,
+            customers::list_customers,
+            customers::create_customer,
+            customers::update_customer,
+            customers::deactivate_customer,
+            debts::list_debts,
+            debts::debt_summary,
+            debts::pay_debt,
+            sales::checkout,
+            sales::list_sales,
+            sales::get_sale_detail,
+            sales::today_summary,
+            sales::dashboard_stats,
+            sales::print_receipt,
+            settings::get_settings,
+            settings::save_settings,
+            settings::list_printers,
+            settings::test_print,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

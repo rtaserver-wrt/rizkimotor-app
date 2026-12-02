@@ -1,0 +1,476 @@
+use argon2::{
+    password_hash::{PasswordHasher, PasswordVerifier, SaltString},
+    Argon2,
+};
+use argon2::password_hash::PasswordHash;
+use rand_core::OsRng;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, State};
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Owner,
+    Admin,
+    Pegawai,
+}
+
+impl Role {
+    fn as_db(self) -> &'static str {
+        match self {
+            Role::Owner => "owner",
+            Role::Admin => "admin",
+            Role::Pegawai => "pegawai",
+        }
+    }
+
+    fn from_db(value: &str) -> Option<Role> {
+        match value {
+            "owner" => Some(Role::Owner),
+            "admin" => Some(Role::Admin),
+            "pegawai" => Some(Role::Pegawai),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthUser {
+    pub id: i64,
+    pub username: String,
+    pub name: String,
+    pub role: Role,
+    pub active: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthStatus {
+    pub needs_setup: bool,
+    pub user: Option<AuthUser>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewUser {
+    pub name: String,
+    pub username: String,
+    pub password: String,
+    pub role: Role,
+}
+
+pub struct AppState {
+    pub(crate) db: Mutex<Connection>,
+    pub(crate) session: Mutex<Option<AuthUser>>,
+}
+
+impl AppState {
+    pub fn open(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
+        let dir = app.path().app_data_dir()?;
+        std::fs::create_dir_all(&dir)?;
+        let conn = Connection::open(dir.join("rizkimotor.db"))?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS users (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                name          TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                role          TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'pegawai')),
+                active        INTEGER NOT NULL DEFAULT 1,
+                created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            );",
+        )?;
+        crate::products::init_schema(&conn)?;
+        crate::settings::init_schema(&conn)?;
+        crate::customers::init_schema(&conn)?;
+        crate::debts::init_schema(&conn)?;
+        crate::sales::init_schema(&conn)?;
+        Ok(AppState {
+            db: Mutex::new(conn),
+            session: Mutex::new(None),
+        })
+    }
+}
+
+fn hash_password(password: &str) -> Result<String, String> {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .map(|h| h.to_string())
+        .map_err(|e| format!("Gagal menyimpan password: {e}"))
+}
+
+fn verify_password(password: &str, hash: &str) -> bool {
+    match PasswordHash::new(hash) {
+        Ok(parsed) => Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok(),
+        Err(_) => false,
+    }
+}
+
+fn validate_input(name: &str, username: &str, password: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("Nama wajib diisi.".into());
+    }
+    let username_ok = (3..=32).contains(&username.len())
+        && username
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+    if !username_ok {
+        return Err("Username 3-32 karakter, hanya huruf, angka, titik, atau underscore.".into());
+    }
+    if password.chars().count() < 6 {
+        return Err("Password minimal 6 karakter.".into());
+    }
+    Ok(())
+}
+
+fn row_to_user(row: &rusqlite::Row) -> rusqlite::Result<AuthUser> {
+    let role: String = row.get(3)?;
+    Ok(AuthUser {
+        id: row.get(0)?,
+        username: row.get(1)?,
+        name: row.get(2)?,
+        role: Role::from_db(&role).unwrap_or(Role::Pegawai),
+        active: row.get::<_, i64>(4)? != 0,
+    })
+}
+
+fn insert_user(conn: &Connection, input: &NewUser) -> Result<AuthUser, String> {
+    validate_input(&input.name, &input.username, &input.password)?;
+    let username = input.username.trim();
+    let exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE username = ?1)",
+            params![username],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if exists {
+        return Err("Username sudah dipakai.".into());
+    }
+    let hash = hash_password(&input.password)?;
+    conn.execute(
+        "INSERT INTO users (username, name, password_hash, role, active) VALUES (?1, ?2, ?3, ?4, 1)",
+        params![username, input.name.trim(), hash, input.role.as_db()],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(AuthUser {
+        id: conn.last_insert_rowid(),
+        username: username.to_string(),
+        name: input.name.trim().to_string(),
+        role: input.role,
+        active: true,
+    })
+}
+
+/// Mengembalikan user yang sedang login jika role-nya termasuk `allowed`.
+pub(crate) fn require_role(state: &State<AppState>, allowed: &[Role]) -> Result<AuthUser, String> {
+    let session = state.session.lock().map_err(|_| "Sesi tidak tersedia.")?;
+    match session.as_ref() {
+        Some(user) if allowed.contains(&user.role) => Ok(user.clone()),
+        Some(_) => Err("Anda tidak memiliki akses ke fitur ini.".into()),
+        None => Err("Silakan login terlebih dahulu.".into()),
+    }
+}
+
+fn require_owner(state: &State<AppState>) -> Result<AuthUser, String> {
+    require_role(state, &[Role::Owner]).map_err(|e| {
+        if e.starts_with("Anda") {
+            "Hanya Owner yang dapat melakukan aksi ini.".into()
+        } else {
+            e
+        }
+    })
+}
+
+#[tauri::command]
+pub fn auth_status(state: State<AppState>) -> Result<AuthStatus, String> {
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    let user = state.session.lock().map_err(|_| "Sesi tidak tersedia.")?.clone();
+    Ok(AuthStatus {
+        needs_setup: count == 0,
+        user,
+    })
+}
+
+#[tauri::command]
+pub fn setup_owner(
+    state: State<AppState>,
+    name: String,
+    username: String,
+    password: String,
+) -> Result<AuthUser, String> {
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if count > 0 {
+        return Err("Setup sudah selesai. Silakan login.".into());
+    }
+    let user = insert_user(
+        &conn,
+        &NewUser {
+            name,
+            username,
+            password,
+            role: Role::Owner,
+        },
+    )?;
+    *state.session.lock().map_err(|_| "Sesi tidak tersedia.")? = Some(user.clone());
+    Ok(user)
+}
+
+#[tauri::command]
+pub fn login(state: State<AppState>, username: String, password: String) -> Result<AuthUser, String> {
+    let user = {
+        let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+        let row = conn
+            .query_row(
+                "SELECT id, username, name, role, active, password_hash FROM users WHERE username = ?1",
+                params![username.trim()],
+                |r| Ok((row_to_user(r)?, r.get::<_, String>(5)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        match row {
+            Some((user, hash)) if verify_password(&password, &hash) => user,
+            _ => return Err("Username atau password salah.".into()),
+        }
+    };
+    if !user.active {
+        return Err("Akun ini nonaktif. Hubungi Owner.".into());
+    }
+    *state.session.lock().map_err(|_| "Sesi tidak tersedia.")? = Some(user.clone());
+    Ok(user)
+}
+
+#[tauri::command]
+pub fn logout(state: State<AppState>) -> Result<(), String> {
+    *state.session.lock().map_err(|_| "Sesi tidak tersedia.")? = None;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_users(state: State<AppState>) -> Result<Vec<AuthUser>, String> {
+    require_owner(&state)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    let mut stmt = conn
+        .prepare("SELECT id, username, name, role, active FROM users ORDER BY role = 'owner' DESC, name")
+        .map_err(|e| e.to_string())?;
+    let users = stmt
+        .query_map([], row_to_user)
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    Ok(users)
+}
+
+#[tauri::command]
+pub fn create_user(state: State<AppState>, input: NewUser) -> Result<AuthUser, String> {
+    require_owner(&state)?;
+    if input.role == Role::Owner {
+        return Err("Akun Owner tidak dapat dibuat dari menu ini.".into());
+    }
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    insert_user(&conn, &input)
+}
+
+#[tauri::command]
+pub fn set_user_active(state: State<AppState>, id: i64, active: bool) -> Result<(), String> {
+    let owner = require_owner(&state)?;
+    if owner.id == id {
+        return Err("Anda tidak dapat menonaktifkan akun sendiri.".into());
+    }
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    let changed = conn
+        .execute(
+            "UPDATE users SET active = ?1 WHERE id = ?2 AND role != 'owner'",
+            params![active as i64, id],
+        )
+        .map_err(|e| e.to_string())?;
+    if changed == 0 {
+        return Err("Pengguna tidak ditemukan.".into());
+    }
+    Ok(())
+}
+
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateUser {
+    pub name: String,
+    pub username: String,
+    pub role: Role,
+    /// Kosongkan bila password tidak diganti.
+    #[serde(default)]
+    pub password: String,
+}
+
+fn update_user_row(conn: &Connection, id: i64, input: &UpdateUser) -> Result<AuthUser, String> {
+    let current = conn
+        .query_row(
+            "SELECT role FROM users WHERE id = ?1",
+            params![id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Pengguna tidak ditemukan.".to_string())?;
+    let name = input.name.trim();
+    let username = input.username.trim();
+    if name.is_empty() || username.is_empty() {
+        return Err("Nama dan username wajib diisi.".into());
+    }
+    if current == "owner" && input.role != Role::Owner {
+        return Err("Peran akun Owner tidak dapat diubah.".into());
+    }
+    if input.role == Role::Owner && current != "owner" {
+        return Err("Akun Owner tidak dapat dibuat dari menu ini.".into());
+    }
+    let replace_password = !input.password.trim().is_empty();
+    if replace_password {
+        if input.password.chars().count() < 6 {
+            return Err("Password minimal 6 karakter.".into());
+        }
+    }
+    let result = if replace_password {
+        let hash = hash_password(&input.password)?;
+        conn.execute(
+            "UPDATE users SET name = ?1, username = ?2, role = ?3, password_hash = ?4 WHERE id = ?5",
+            params![name, username, input.role.as_db(), hash, id],
+        )
+    } else {
+        conn.execute(
+            "UPDATE users SET name = ?1, username = ?2, role = ?3 WHERE id = ?4",
+            params![name, username, input.role.as_db(), id],
+        )
+    };
+    result.map_err(|e| {
+        if e.to_string().contains("UNIQUE") {
+            "Username sudah dipakai.".to_string()
+        } else {
+            e.to_string()
+        }
+    })?;
+    conn.query_row(
+        "SELECT id, username, name, role, active FROM users WHERE id = ?1",
+        params![id],
+        row_to_user,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn update_user(state: State<AppState>, id: i64, input: UpdateUser) -> Result<AuthUser, String> {
+    let me = require_owner(&state)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    if me.id == id && input.role != Role::Owner {
+        return Err("Peran akun Anda sendiri tidak dapat diubah.".into());
+    }
+    update_user_row(&conn, id, &input)
+}
+
+#[tauri::command]
+pub fn change_my_password(
+    state: State<AppState>,
+    old_password: String,
+    new_password: String,
+) -> Result<(), String> {
+    let me = require_role(&state, &[Role::Owner, Role::Admin, Role::Pegawai])?;
+    if new_password.chars().count() < 6 {
+        return Err("Password baru minimal 6 karakter.".into());
+    }
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    let hash: String = conn
+        .query_row(
+            "SELECT password_hash FROM users WHERE id = ?1",
+            params![me.id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !verify_password(&old_password, &hash) {
+        return Err("Password lama tidak sesuai.".into());
+    }
+    conn.execute(
+        "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+        params![hash_password(&new_password)?, me.id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                name TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'pegawai')),
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            );",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn new_user(username: &str, role: Role) -> NewUser {
+        NewUser {
+            name: "Test".into(),
+            username: username.into(),
+            password: "rahasia123".into(),
+            role,
+        }
+    }
+
+    #[test]
+    fn stores_hashed_password_and_verifies_it() {
+        let conn = test_db();
+        insert_user(&conn, &new_user("owner1", Role::Owner)).unwrap();
+        let hash: String = conn
+            .query_row("SELECT password_hash FROM users", [], |r| r.get(0))
+            .unwrap();
+        assert_ne!(hash, "rahasia123");
+        assert!(verify_password("rahasia123", &hash));
+        assert!(!verify_password("salah", &hash));
+    }
+
+    #[test]
+    fn rejects_duplicate_username_case_insensitive() {
+        let conn = test_db();
+        insert_user(&conn, &new_user("kasir", Role::Pegawai)).unwrap();
+        let err = insert_user(&conn, &new_user("KASIR", Role::Admin)).unwrap_err();
+        assert_eq!(err, "Username sudah dipakai.");
+    }
+
+    #[test]
+    fn validates_input() {
+        assert!(validate_input("", "user1", "rahasia").is_err());
+        assert!(validate_input("A", "ab", "rahasia").is_err());
+        assert!(validate_input("A", "user name", "rahasia").is_err());
+        assert!(validate_input("A", "user1", "12345").is_err());
+        assert!(validate_input("A", "user.1_x", "123456").is_ok());
+    }
+
+    #[test]
+    fn role_roundtrip() {
+        for role in [Role::Owner, Role::Admin, Role::Pegawai] {
+            assert_eq!(Role::from_db(role.as_db()), Some(role));
+        }
+        assert_eq!(Role::from_db("kasir"), None);
+    }
+}

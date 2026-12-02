@@ -1,0 +1,332 @@
+// Mock hanya aktif pada `npm run dev` di browser biasa (bukan Tauri),
+// supaya tampilan bisa diperiksa tanpa database asli.
+const products: any[] = [
+  { id: 1, code: "SPR-001", name: "Kampas Rem Depan Beat", categoryId: 2, categoryName: "Rem", parentCategoryName: "Sparepart", description: "Kampas rem original, cocok untuk Beat/Scoopy.", image: "", costPrice: 18000, sellPrice: 25000, resellerPrice: 22000, stock: 24, minStock: 5, active: true },
+  { id: 2, code: "SPR-002", name: "Filter Udara Vario 125", categoryId: 3, categoryName: "Filter", parentCategoryName: "Sparepart", description: "", image: "", costPrice: 27000, sellPrice: 38000, resellerPrice: 34000, stock: 3, minStock: 6, active: true },
+  { id: 3, code: "OIL-001", name: "Oli Mesin Shell 0.8L", categoryId: 4, categoryName: "Oli & Cairan", parentCategoryName: "Perawatan", description: "Oli mesin matic 10W-30.", image: "", costPrice: 42000, sellPrice: 55000, resellerPrice: null, stock: 12, minStock: 4, active: true },
+  { id: 4, code: "SPR-003", name: "Busi NGK CPR9EA-9", categoryId: 5, categoryName: "Kelistrikan", parentCategoryName: "Sparepart", description: "", image: "", costPrice: 18000, sellPrice: 27000, resellerPrice: 24000, stock: 0, minStock: 4, active: true },
+  { id: 5, code: "SPR-004", name: "Rantai + Gir Set Supra", categoryId: 6, categoryName: "Transmisi", parentCategoryName: "Sparepart", description: "Set rantai dan gir depan belakang.", image: "", costPrice: 135000, sellPrice: 178000, resellerPrice: 165000, stock: 5, minStock: 2, active: true },
+  { id: 6, code: "ACC-001", name: "Sarung Tangan Motor", categoryId: 7, categoryName: "Aksesoris", parentCategoryName: "Aksesoris", description: "", image: "", costPrice: 22000, sellPrice: 35000, resellerPrice: 30000, stock: 9, minStock: 3, active: true },
+  { id: 7, code: "OIL-002", name: "Minyak Rem DOT 3", categoryId: 4, categoryName: "Oli & Cairan", parentCategoryName: "Perawatan", description: "", image: "", costPrice: 14000, sellPrice: 22000, resellerPrice: null, stock: 7, minStock: 3, active: true },
+  { id: 8, code: "SPR-005", name: "Lampu LED H4", categoryId: 5, categoryName: "Kelistrikan", parentCategoryName: "Sparepart", description: "", image: "", costPrice: 48000, sellPrice: 68000, resellerPrice: 62000, stock: 2, minStock: 4, active: true },
+];
+
+const customers: any[] = [
+  { id: 1, name: "Budi Santoso", phone: "081234567890", address: "Jl. Merdeka 12", note: "Pelanggan langganan", active: true, totalDebt: 150000, unpaidDebtCount: 1, transactionCount: 6 },
+  { id: 2, name: "Siti Aminah", phone: "085712345678", address: "Jl. Kenanga 4", note: "", active: true, totalDebt: 0, unpaidDebtCount: 0, transactionCount: 3 },
+  { id: 3, name: "Agus Pratama", phone: "082198765432", address: "Jl. Raya Motor 88", note: "Bengkel rekanan", active: true, totalDebt: 45000, unpaidDebtCount: 1, transactionCount: 11 },
+];
+
+const categories: any[] = [
+  { id: 1, name: "Sparepart", parentId: null },
+  { id: 2, name: "Rem", parentId: 1 },
+  { id: 3, name: "Filter", parentId: 1 },
+  { id: 5, name: "Kelistrikan", parentId: 1 },
+  { id: 6, name: "Transmisi", parentId: 1 },
+  { id: 4, name: "Perawatan", parentId: null },
+  { id: 7, name: "Aksesoris", parentId: null },
+];
+
+const sales: any[] = [
+  { id: 1, invoice: "INV-20261202-0004", cashierName: "Rizki", customerName: "Budi Santoso", total: 175000, method: "tunai", priceType: "normal", createdAt: "2026-12-02 14:12:00", itemCount: 4 },
+  { id: 2, invoice: "INV-20261202-0003", cashierName: "Rizki", customerName: null, total: 95000, method: "qris", priceType: "normal", createdAt: "2026-12-02 13:05:00", itemCount: 2 },
+  { id: 3, invoice: "INV-20261202-0002", cashierName: "Dewi", customerName: "Agus Pratama", total: 45000, method: "utang", priceType: "reseller", createdAt: "2026-12-02 11:40:00", itemCount: 1 },
+  { id: 4, invoice: "INV-20261202-0001", cashierName: "Rizki", customerName: "Siti Aminah", total: 310000, method: "transfer", priceType: "normal", createdAt: "2026-12-02 09:15:00", itemCount: 6 },
+];
+
+const saleDetail = {
+  id: 1,
+  invoice: "INV-20261202-0004",
+  cashierName: "Rizki",
+  customerId: 1,
+  customerName: "Budi Santoso",
+  customerPhone: "081234567890",
+  subtotal: 180000,
+  discount: 5000,
+  total: 175000,
+  paid: 200000,
+  change: 25000,
+  method: "tunai",
+  priceType: "normal",
+  note: "",
+  createdAt: "2026-12-02 14:12:00",
+  items: [
+    { productId: 1, code: "SPR-001", name: "Kampas Rem Depan Beat", price: 25000, qty: 2, lineTotal: 50000 },
+    { productId: 3, code: "OIL-001", name: "Oli Mesin Shell 0.8L", price: 55000, qty: 2, lineTotal: 110000 },
+    { productId: 6, code: "ACC-001", name: "Sarung Tangan Motor", price: 10000, qty: 2, lineTotal: 20000 },
+  ],
+};
+
+const debts: any[] = [
+  { id: 1, transactionId: 3, invoice: "INV-20261202-0002", customerId: 3, customerName: "Agus Pratama", customerPhone: "082198765432", amount: 45000, paid: 0, status: "UNPAID", dueDate: null, createdAt: "2026-12-02 11:40:00", transactionTotal: 45000, transactionPaid: 0, items: [{ name: "Kampas Rem Depan Beat", code: "SPR-001", qty: 1, price: 45000, lineTotal: 45000 }] },
+  { id: 2, transactionId: 6, invoice: "INV-20261128-0012", customerId: 1, customerName: "Budi Santoso", customerPhone: "081234567890", amount: 150000, paid: 50000, status: "PARTIAL", dueDate: null, createdAt: "2026-11-28 16:20:00", transactionTotal: 200000, transactionPaid: 50000, items: [{ name: "Rantai + Gir Set Supra", code: "SPR-004", qty: 1, price: 150000, lineTotal: 150000 }] },
+];
+
+const users: any[] = [
+  { id: 1, username: "rizki", name: "Rizki", role: "owner", active: true },
+  { id: 2, username: "dewi", name: "Dewi Lestari", role: "admin", active: true },
+  { id: 3, username: "andi", name: "Andi Saputra", role: "pegawai", active: true },
+  { id: 4, username: "joko", name: "Joko Widodo", role: "pegawai", active: false },
+];
+
+const settings: any = {
+  storeName: "Rizki Motor",
+  storeAddress: "Jl. Raya Motor No. 88, Bandung",
+  storePhone: "0812-3456-7890",
+  receiptFooter: "Terima kasih, semoga motornya tetap awet!",
+  printerMode: "windows",
+  printerName: "EPSON TM-T82",
+  printerIp: "192.168.1.100",
+  printerPort: 9100,
+  paperWidth: 58,
+  autoPrint: false,
+};
+
+const stats = {
+  todayRevenue: 625000,
+  todayCount: 4,
+  monthRevenue: 12_480_000,
+  monthCount: 96,
+  totalRevenue: 84_250_000,
+  totalTransactions: 742,
+  productCount: products.length,
+  categoryCount: categories.length,
+  customerCount: customers.length,
+  lowStock: products.filter((p) => p.stock <= p.minStock).map((p) => ({ id: p.id, code: p.code, name: p.name, stock: p.stock, minStock: p.minStock, categoryName: p.categoryName })),
+  topProducts: [
+    { name: "Kampas Rem Depan Beat", qty: 42, revenue: 1_050_000 },
+    { name: "Oli Mesin Shell 0.8L", qty: 31, revenue: 1_705_000 },
+    { name: "Busi NGK CPR9EA-9", qty: 22, revenue: 594_000 },
+    { name: "Sarung Tangan Motor", qty: 18, revenue: 630_000 },
+  ],
+  recent: sales,
+  daily: [
+    { date: "2026-11-26", revenue: 820000, count: 9 },
+    { date: "2026-11-27", revenue: 1450000, count: 14 },
+    { date: "2026-11-28", revenue: 960000, count: 8 },
+    { date: "2026-11-29", revenue: 1780000, count: 17 },
+    { date: "2026-11-30", revenue: 1120000, count: 11 },
+    { date: "2026-12-01", revenue: 2010000, count: 19 },
+    { date: "2026-12-02", revenue: 625000, count: 4 },
+  ],
+};
+
+const cashierProducts = products.map((p) => ({
+  id: p.id, code: p.code, name: p.name, categoryId: p.categoryId, categoryName: p.categoryName,
+  parentCategoryName: p.parentCategoryName, description: p.description, image: p.image,
+  sellPrice: p.sellPrice, resellerPrice: p.resellerPrice, stock: p.stock, minStock: p.minStock,
+}));
+
+const saleDetails: Record<number, any> = { 1: saleDetail };
+let nextId = 100;
+
+const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => {
+  const a = args ?? {};
+  switch (cmd) {
+    case "auth_status": return { needsSetup: false, user: users[0] };
+    case "login": return users[0];
+    case "logout": return null;
+    case "list_users": return users;
+    case "create_user":
+      users.push({ id: nextId++, name: a.input.name, username: a.input.username, role: a.input.role, active: true });
+      return users[users.length - 1];
+    case "update_user": {
+      const user = users.find((item) => item.id === a.id);
+      if (user) Object.assign(user, { name: a.input.name, username: a.input.username, role: a.input.role });
+      return user;
+    }
+    case "set_user_active": {
+      const user = users.find((item) => item.id === a.id);
+      if (user) user.active = a.active;
+      return null;
+    }
+    case "change_my_password": return null;
+
+    case "list_products": {
+      const q = String(a.search ?? "").toLowerCase();
+      return products.filter((item) => !q || item.name.toLowerCase().includes(q) || item.code.toLowerCase().includes(q));
+    }
+    case "list_cashier_products": {
+      const q = String(a.search ?? "").toLowerCase();
+      return cashierProducts.filter((item) => !q || item.name.toLowerCase().includes(q) || item.code.toLowerCase().includes(q));
+    }
+    case "create_product": {
+      const category = categories.find((item) => item.id === a.input.categoryId);
+      const parent = categories.find((item) => item.id === category?.parentId);
+      const created = {
+        id: nextId++,
+        code: a.input.code || `RM-${String(products.length + 1).padStart(4, "0")}`,
+        name: a.input.name, categoryId: a.input.categoryId,
+        categoryName: category?.name ?? null, parentCategoryName: parent?.name ?? null,
+        description: a.input.description ?? "", image: a.input.image ?? "",
+        costPrice: a.input.costPrice, sellPrice: a.input.sellPrice, resellerPrice: a.input.resellerPrice ?? null,
+        stock: a.input.stock, minStock: a.input.minStock ?? 0, active: true,
+      };
+      products.unshift(created);
+      return created;
+    }
+    case "update_product": {
+      const product = products.find((item) => item.id === a.id);
+      if (!product) throw new Error("Produk tidak ditemukan.");
+      const category = categories.find((item) => item.id === a.input.categoryId);
+      Object.assign(product, a.input, {
+        categoryName: category?.name ?? null,
+        parentCategoryName: categories.find((item) => item.id === category?.parentId)?.name ?? null,
+      });
+      return product;
+    }
+    case "delete_product": {
+      const index = products.findIndex((item) => item.id === a.id);
+      if (index >= 0) products.splice(index, 1);
+      return null;
+    }
+    case "adjust_stock": {
+      const product = products.find((item) => item.id === a.id);
+      if (product) product.stock += Number(a.delta);
+      return product;
+    }
+    case "list_stock_movements":
+      return [
+        { id: 2, productId: a.productId, delta: -2, note: "Penjualan INV-20261202-0004", userName: "Rizki", createdAt: "2026-12-02 14:12:00" },
+        { id: 1, productId: a.productId, delta: 10, note: "Stok awal", userName: "Rizki", createdAt: "2026-11-20 09:00:00" },
+      ];
+
+    case "list_categories": return categories;
+    case "list_categories_with_counts":
+      return categories.map((item) => ({ ...item, productCount: products.filter((product) => product.categoryId === item.id).length }));
+    case "create_category": {
+      const created = { id: nextId++, name: a.name, parentId: a.parentId ?? null };
+      categories.push(created);
+      return created;
+    }
+    case "update_category": {
+      const category = categories.find((item) => item.id === a.id);
+      if (category) { category.name = a.name; category.parentId = a.parentId ?? null; }
+      return category;
+    }
+    case "delete_category": {
+      const index = categories.findIndex((item) => item.id === a.id);
+      if (index >= 0) categories.splice(index, 1);
+      return null;
+    }
+
+    case "dashboard_stats": return stats;
+    case "today_summary": return { count: stats.todayCount, total: stats.todayRevenue };
+    case "list_sales": {
+      const q = String(a.search ?? "").toLowerCase();
+      return sales.filter((sale) =>
+        (!q || sale.invoice.toLowerCase().includes(q) || (sale.customerName ?? "").toLowerCase().includes(q) || sale.cashierName.toLowerCase().includes(q)) &&
+        (!a.from || sale.createdAt.slice(0, 10) >= a.from) &&
+        (!a.to || sale.createdAt.slice(0, 10) <= a.to),
+      );
+    }
+    case "get_sale_detail": {
+      const detail = saleDetails[a.id];
+      if (!detail) throw new Error("Transaksi tidak ditemukan.");
+      return detail;
+    }
+    case "print_receipt": return null;
+    case "checkout": {
+      const input = a.input;
+      const items = input.items.map((line: any) => ({
+        productId: line.productId ?? 0,
+        code: line.code ?? "MANUAL",
+        name: line.name ?? "",
+        price: line.price ?? 0,
+        qty: line.qty,
+        lineTotal: (line.price ?? 0) * line.qty,
+      }));
+      const subtotal = items.reduce((sum: number, item: any) => sum + item.lineTotal, 0);
+      const discount = Number(input.discount ?? 0);
+      const total = subtotal - discount;
+      const paid = Number(input.paid ?? 0);
+      const customer = customers.find((item) => item.id === input.customerId);
+      const createdAt = "2026-12-02 15:00:00";
+      const invoice = `INV-20261202-${String(nextId++).slice(-4).padStart(4, "0")}`;
+      const sale = {
+        id: nextId++, invoice, cashierName: "Rizki",
+        customerId: input.customerId ?? null, customerName: customer?.name ?? null, customerPhone: customer?.phone ?? null,
+        subtotal, discount, total, paid, change: Math.max(0, paid - total),
+        method: input.method, priceType: "normal", note: input.note ?? "", createdAt, items,
+      };
+      saleDetails[sale.id] = sale;
+      sales.unshift({
+        id: sale.id, invoice, cashierName: sale.cashierName, customerName: sale.customerName,
+        total, method: sale.method, priceType: "normal", createdAt, itemCount: items.length,
+      });
+      stats.todayRevenue += total;
+      stats.todayCount += 1;
+      stats.recent = sales.slice(0, 4);
+      for (const line of input.items) {
+        if (line.productId) {
+          const product = products.find((item) => item.id === line.productId);
+          if (product) product.stock = Math.max(0, product.stock - line.qty);
+        }
+      }
+      if (input.method === "utang") {
+        debts.unshift({
+          id: nextId++, transactionId: sale.id, invoice, customerId: customer?.id ?? null,
+          customerName: customer?.name ?? "Tanpa nama", customerPhone: customer?.phone ?? "",
+          amount: total, paid, status: paid > 0 ? "PARTIAL" : "UNPAID", dueDate: null, createdAt,
+          transactionTotal: total, transactionPaid: paid, items,
+        });
+      }
+      return sale;
+    }
+
+    case "list_customers": {
+      const q = String(a.search ?? "").toLowerCase();
+      return customers.filter((item) => !q || item.name.toLowerCase().includes(q) || item.phone.includes(q));
+    }
+    case "create_customer": {
+      const created = { id: nextId++, ...a.input, active: true, totalDebt: 0, unpaidDebtCount: 0, transactionCount: 0 };
+      customers.push(created);
+      return created;
+    }
+    case "update_customer": {
+      const customer = customers.find((item) => item.id === a.id);
+      if (customer) Object.assign(customer, a.input);
+      return customer;
+    }
+    case "deactivate_customer": {
+      const customer = customers.find((item) => item.id === a.id);
+      if (customer) customer.active = false;
+      return null;
+    }
+
+    case "list_debts": {
+      const q = String(a.search ?? "").toLowerCase();
+      return debts.filter((debt) =>
+        (!a.status || debt.status === a.status) &&
+        (!q || debt.invoice.toLowerCase().includes(q) || debt.customerName.toLowerCase().includes(q)),
+      );
+    }
+    case "debt_summary": {
+      const open = debts.filter((debt) => debt.status !== "PAID");
+      return {
+        outstanding: open.reduce((sum, debt) => sum + (debt.amount - debt.paid), 0),
+        unpaidCount: debts.filter((debt) => debt.status === "UNPAID").length,
+        partialCount: debts.filter((debt) => debt.status === "PARTIAL").length,
+        paidCount: debts.filter((debt) => debt.status === "PAID").length,
+      };
+    }
+    case "pay_debt": {
+      const debt = debts.find((item) => item.id === a.id);
+      if (!debt) throw new Error("Utang tidak ditemukan.");
+      debt.paid = Math.min(debt.amount, debt.paid + Number(a.amount));
+      debt.status = debt.paid >= debt.amount ? "PAID" : debt.paid > 0 ? "PARTIAL" : "UNPAID";
+      return debt;
+    }
+
+    case "get_settings": return settings;
+    case "save_settings": Object.assign(settings, a.settings); return settings;
+    case "list_printers": return ["EPSON TM-T82", "Microsoft Print to PDF"];
+    case "test_print": return "Halaman tes berhasil dikirim ke printer.";
+
+    default: throw new Error(`Mock belum menangani perintah: ${cmd}`);
+  }
+};
+
+(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { invoke };
+
+export {};

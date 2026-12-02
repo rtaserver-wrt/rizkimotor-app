@@ -1,0 +1,142 @@
+import { useEffect, useState } from "react";
+import { modulesFor, ROLE_LABEL, type AuthUser, type ModuleKey } from "../auth";
+import { ICONS, IconLogout, IconMenu, IconWrench, IconX } from "../icons";
+import { ThemeToggle } from "../ui";
+import DashboardHome from "./DashboardHome";
+import KasirPage from "./KasirPage";
+import ProductsPage from "./ProductsPage";
+import CategoriesPage from "./CategoriesPage";
+import BarcodePage from "./BarcodePage";
+import TransactionsPage from "./TransactionsPage";
+import CustomersPage from "./CustomersPage";
+import DebtsPage from "./DebtsPage";
+import UsersPage from "./UsersPage";
+import SettingsPage from "./SettingsPage";
+
+type Props = { user: AuthUser; onLogout: () => void };
+
+export default function Dashboard({ user, onLogout }: Props) {
+  const modules = modulesFor(user.role);
+  const [active, setActive] = useState<ModuleKey>(modules[0].key);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [refreshKey] = useState(0);
+
+  useEffect(() => {
+    if (!modules.some((module) => module.key === active)) {
+      setActive(modules[0].key);
+    }
+  }, [modules, active]);
+
+  const openModule = (key: ModuleKey) => {
+    setActive(key);
+    setMenuOpen(false);
+  };
+
+  const initials = user.name
+    .split(" ")
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+  const page = (() => {
+    switch (active) {
+      case "dashboard":
+        return <DashboardHome key={refreshKey} onNavigate={openModule} />;
+      case "kasir":
+        return <KasirPage key={refreshKey} />;
+      case "produk":
+        return <ProductsPage key={refreshKey} />;
+      case "kategori":
+        return <CategoriesPage />;
+      case "barcode":
+        return <BarcodePage />;
+      case "transaksi":
+        return <TransactionsPage />;
+      case "pelanggan":
+        return <CustomersPage />;
+      case "utang":
+        return <DebtsPage />;
+      case "pengguna":
+        return <UsersPage currentUserId={user.id} />;
+      case "pengaturan":
+        return <SettingsPage />;
+      default:
+        return <DashboardHome onNavigate={openModule} />;
+    }
+  })();
+
+  return (
+    <div className="app-shell">
+      {menuOpen ? (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 29, background: "rgba(0,0,0,0.5)" }}
+          onClick={() => setMenuOpen(false)}
+          aria-hidden="true"
+        />
+      ) : null}
+      <aside className={`sidebar ${menuOpen ? "open" : ""}`} aria-label="Menu utama">
+        <div className="sidebar-head">
+          <div className="brand-mark" aria-hidden="true">
+            <IconWrench size={16} />
+          </div>
+          <div className="brand-text">
+            <strong>RIZKI MOTOR</strong>
+            <span>Point of Sale</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon sidebar-close"
+            style={{ marginLeft: "auto" }}
+            onClick={() => setMenuOpen(false)}
+            aria-label="Tutup menu"
+          >
+            <IconX size={16} />
+          </button>
+        </div>
+        <nav className="nav-list">
+          {modules.map((module) => {
+            const Icon = ICONS[module.icon];
+            return (
+              <button
+                key={module.key}
+                type="button"
+                className={`nav-item ${module.key === active ? "active" : ""}`}
+                aria-current={module.key === active ? "page" : undefined}
+                onClick={() => openModule(module.key)}
+              >
+                <Icon size={16} />
+                <span>{module.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+        <div className="sidebar-foot">
+          <ThemeToggle />
+          <div className="sidebar-user">
+            <div className="avatar">{initials || "RM"}</div>
+            <div className="sidebar-user-info">
+              <strong>{user.name}</strong>
+              <span>{ROLE_LABEL[user.role]} · @{user.username}</span>
+            </div>
+            <button type="button" className="logout-btn" onClick={onLogout} title="Keluar" aria-label="Keluar">
+              <IconLogout size={15} />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <div className="content">
+        <div className="mobile-bar">
+          <button type="button" className="btn btn-ghost btn-icon" onClick={() => setMenuOpen(true)} aria-label="Buka menu">
+            <IconMenu size={18} />
+          </button>
+          <div className="brand-mark" aria-hidden="true"><IconWrench size={15} /></div>
+          <strong style={{ fontSize: "0.8rem" }}>RIZKI MOTOR</strong>
+        </div>
+        <main className="page-scroll">{page}</main>
+      </div>
+    </div>
+  );
+}

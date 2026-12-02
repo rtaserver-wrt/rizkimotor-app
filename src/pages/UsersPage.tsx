@@ -1,0 +1,214 @@
+import { useCallback, useEffect, useState } from "react";
+import { authApi, ROLE_LABEL, type AuthUser, type Role } from "../auth";
+import { IconEdit, IconPlus, IconUsers } from "../icons";
+import { Modal, useToast } from "../ui";
+
+export default function UsersPage({ currentUserId }: { currentUserId: number }) {
+  const toast = useToast();
+  const [users, setUsers] = useState<AuthUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<AuthUser | null>(null);
+  const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState<Role>("pegawai");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    authApi
+      .listUsers()
+      .then(setUsers)
+      .catch((err) => toast("error", String(err)))
+      .finally(() => setLoading(false));
+  }, [toast]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const openCreate = () => {
+    setEditing(null);
+    setName("");
+    setUsername("");
+    setPassword("");
+    setRole("pegawai");
+    setOpen(true);
+  };
+
+  const openEdit = (user: AuthUser) => {
+    setEditing(user);
+    setName(user.name);
+    setUsername(user.username);
+    setPassword("");
+    setRole(user.role);
+    setOpen(true);
+  };
+
+  const submit = async () => {
+    const cleanName = name.trim();
+    const cleanUsername = username.trim();
+    if (!cleanName) return toast("error", "Nama wajib diisi.");
+    if (!cleanUsername) return toast("error", "Username wajib diisi.");
+    if (!editing && password.length < 6) return toast("error", "Password minimal 6 karakter.");
+    if (editing && password && password.length < 6) return toast("error", "Password minimal 6 karakter.");
+    setSaving(true);
+    try {
+      if (editing) {
+        await authApi.updateUser(editing.id, {
+          name: cleanName,
+          username: cleanUsername,
+          role,
+          password,
+        });
+        toast("success", "Akun diperbarui.");
+      } else {
+        await authApi.createUser({
+          name: cleanName,
+          username: cleanUsername,
+          password,
+          role: role === "owner" ? "admin" : role,
+        });
+        toast("success", "Akun dibuat.");
+      }
+      setOpen(false);
+      load();
+    } catch (err) {
+      toast("error", String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggle = async (user: AuthUser) => {
+    if (!window.confirm(`${user.active ? "Nonaktifkan" : "Aktifkan"} akun ${user.name}?`)) return;
+    try {
+      await authApi.setUserActive(user.id, !user.active);
+      toast("success", user.active ? "Akun dinonaktifkan." : "Akun diaktifkan.");
+      load();
+    } catch (err) {
+      toast("error", String(err));
+    }
+  };
+
+  return (
+    <div className="page">
+      <header className="page-head">
+        <div>
+          <h1>Pengguna</h1>
+          <p>Kelola akun owner, admin, dan pegawai.</p>
+        </div>
+        <div className="page-actions">
+          <button type="button" className="btn btn-primary" onClick={openCreate}>
+            <IconPlus size={15} /> Tambah Akun
+          </button>
+        </div>
+      </header>
+
+      <section className="card">
+        {loading ? (
+          <div className="loading-row"><span className="spinner" /> Memuat akun...</div>
+        ) : users.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-icon"><IconUsers size={30} /></div>
+            <p className="empty-title">Belum ada akun</p>
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Nama</th>
+                  <th>Username</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th className="actions">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((user) => (
+                  <tr key={user.id}>
+                    <td>
+                      <div className="product-name-cell">
+                        <div className="avatar">{user.name.slice(0, 1).toUpperCase()}</div>
+                        <div>
+                          <p className="name">{user.name}</p>
+                          {user.id === currentUserId ? <p className="sub">Akun Anda</p> : null}
+                        </div>
+                      </div>
+                    </td>
+                    <td>{user.username}</td>
+                    <td>
+                      <span className={`badge ${user.role === "owner" ? "badge-brand" : user.role === "admin" ? "badge-warning" : "badge-neutral"}`}>
+                        {ROLE_LABEL[user.role]}
+                      </span>
+                    </td>
+                    <td>
+                      {user.active ? <span className="badge badge-success">Aktif</span> : <span className="badge badge-danger">Nonaktif</span>}
+                    </td>
+                    <td className="actions">
+                      <div className="row" style={{ justifyContent: "flex-end", gap: 4 }}>
+                        <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openEdit(user)} title="Edit" aria-label="Edit">
+                          <IconEdit size={14} />
+                        </button>
+                        {user.id !== currentUserId ? (
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggle(user)}>
+                            {user.active ? "Nonaktifkan" : "Aktifkan"}
+                          </button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <Modal
+        open={open}
+        title={editing ? "Edit Akun" : "Tambah Akun"}
+        subtitle={editing ? `@${editing.username}` : "Buat akun untuk admin atau pegawai."}
+        onClose={() => setOpen(false)}
+      >
+        <div className="stack">
+          <label className="field">
+            <span>Nama lengkap</span>
+            <input className="input" value={name} onChange={(event) => setName(event.target.value)} autoFocus />
+          </label>
+          <label className="field">
+            <span>Username</span>
+            <input className="input mono" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" />
+          </label>
+          <label className="field">
+            <span>{editing ? "Password baru (opsional)" : "Password"}</span>
+            <input
+              className="input"
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="new-password"
+              placeholder={editing ? "Kosongkan bila tidak diubah" : "Minimal 6 karakter"}
+            />
+          </label>
+          <label className="field">
+            <span>Role</span>
+            <select className="select" value={role} onChange={(event) => setRole(event.target.value as Role)}>
+              <option value="pegawai">Pegawai</option>
+              <option value="admin">Admin</option>
+              {editing?.role === "owner" ? <option value="owner">Owner</option> : null}
+            </select>
+          </label>
+          <div className="form-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => setOpen(false)}>Batal</button>
+            <button type="button" className="btn btn-primary" onClick={submit} disabled={saving}>
+              {saving ? "Menyimpan..." : "Simpan"}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
