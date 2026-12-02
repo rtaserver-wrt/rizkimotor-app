@@ -133,7 +133,7 @@ export default function CustomersPage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table customers-table">
               <thead>
                 <tr>
                   <th>Nama</th>

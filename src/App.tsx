@@ -3,6 +3,7 @@ import { authApi, type AuthStatus, type AuthUser } from "./auth";
 import { LoginPage, SetupPage } from "./pages/AuthPages";
 import Dashboard from "./pages/Dashboard";
 import "./App.css";
+import "./theme.css";
 
 function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null);

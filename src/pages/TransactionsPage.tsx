@@ -81,14 +81,16 @@ export default function TransactionsPage() {
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
-        <label className="row small muted">
-          <span>Dari</span>
-          <input className="input" type="date" style={{ maxWidth: 160 }} value={from} onChange={(event) => setFrom(event.target.value)} />
-        </label>
-        <label className="row small muted">
-          <span>Sampai</span>
-          <input className="input" type="date" style={{ maxWidth: 160 }} value={to} onChange={(event) => setTo(event.target.value)} />
-        </label>
+        <div className="date-range">
+          <label className="date-field">
+            <span>Dari</span>
+            <input className="input" type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+          </label>
+          <label className="date-field">
+            <span>Sampai</span>
+            <input className="input" type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+          </label>
+        </div>
         {from || to || search ? (
           <button
             type="button"
@@ -115,7 +117,7 @@ export default function TransactionsPage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table transactions-table">
               <thead>
                 <tr>
                   <th>Invoice</th>
@@ -135,9 +137,7 @@ export default function TransactionsPage() {
                     <td>{sale.cashierName}</td>
                     <td>{sale.customerName ?? <span className="muted">-</span>}</td>
                     <td>
-                      <span className={`badge ${sale.method === "utang" ? "badge-warning" : "badge-neutral"}`}>
-                        {PAYMENT_LABEL[sale.method]}
-                      </span>
+                      <span className={`method-tag method-${sale.method}`}>{PAYMENT_LABEL[sale.method]}</span>
                     </td>
                     <td className="num">{sale.itemCount}</td>
                     <td className="num nowrap">{formatRupiah(sale.total)}</td>

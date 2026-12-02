@@ -139,7 +139,7 @@ export default function DebtsPage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table debts-table">
               <thead>
                 <tr>
                   <th>Invoice</th>

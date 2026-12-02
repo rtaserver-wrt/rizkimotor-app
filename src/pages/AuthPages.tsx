@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { authApi, type AuthUser } from "../auth";
+import { IconCheck } from "../icons";
 
 type Props = { onDone: (user: AuthUser) => void };
 
@@ -14,12 +15,46 @@ function AuthCard({
 }) {
   return (
     <main className="auth-screen">
-      <section className="auth-card">
-        <div className="brand-mark" aria-hidden="true">RM</div>
-        <h1>{title}</h1>
-        <p className="muted">{subtitle}</p>
-        {children}
-      </section>
+      <div className="auth-shell">
+        <aside className="auth-brand">
+          <div className="auth-brand-head">
+            <div className="brand-mark" aria-hidden="true">RM</div>
+            <div>
+              <strong>RIZKI MOTOR</strong>
+              <span>Point of Sale · Bengkel</span>
+            </div>
+          </div>
+
+          <div className="auth-brand-body">
+            <p className="auth-kicker">Jualan, stok, dan pelanggan</p>
+            <h2>Suku cadang rapi,<br />kasir lebih cepat.</h2>
+            <p>
+              Satu tempat untuk mencatat penjualan, memantau stok, dan mencetak struk
+              — tetap berjalan tanpa koneksi internet.
+            </p>
+          </div>
+
+          <ul className="auth-points">
+            <li><IconCheck size={13} /> Stok &amp; harga reseller</li>
+            <li><IconCheck size={13} /> Struk printer thermal</li>
+            <li><IconCheck size={13} /> Data tersimpan di perangkat</li>
+          </ul>
+
+          <div className="auth-brand-foot">
+            <span className="auth-status-dot" aria-hidden="true" />
+            Siap melayani pelanggan
+          </div>
+        </aside>
+
+        <section className="auth-card">
+          <div className="auth-card-head">
+            <p className="auth-card-kicker">Rizki Motor</p>
+            <h1>{title}</h1>
+            <p>{subtitle}</p>
+          </div>
+          {children}
+        </section>
+      </div>
     </main>
   );
 }
@@ -63,14 +98,16 @@ export function SetupPage({ onDone }: Props) {
           Username
           <input value={username} onChange={(e) => setUsername(e.target.value)} required autoComplete="username" />
         </label>
-        <label>
-          Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} autoComplete="new-password" />
-        </label>
-        <label>
-          Ulangi password
-          <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required minLength={6} autoComplete="new-password" />
-        </label>
+        <div className="auth-grid">
+          <label>
+            Password
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} autoComplete="new-password" />
+          </label>
+          <label>
+            Ulangi password
+            <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required minLength={6} autoComplete="new-password" />
+          </label>
+        </div>
         {error && <p className="error" role="alert">{error}</p>}
         <button type="submit" className="primary" disabled={busy}>
           {busy ? "Menyimpan..." : "Buat akun Owner"}
@@ -101,7 +138,7 @@ export function LoginPage({ onDone }: Props) {
   }
 
   return (
-    <AuthCard title="Masuk" subtitle="Rizki Motor · Point of Sale">
+    <AuthCard title="Masuk ke kasir" subtitle="Gunakan akun yang diberikan Owner toko.">
       <form className="stack" onSubmit={submit}>
         <label>
           Username

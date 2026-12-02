@@ -290,7 +290,7 @@ export default function ProductsPage() {
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
-        <select className="select" style={{ maxWidth: 220 }} value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+        <select className="select filter-select" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
           <option value="">Semua kategori</option>
           {parentOptions.map((parent) => (
             <optgroup key={parent.id} label={parent.name}>
@@ -317,7 +317,7 @@ export default function ProductsPage() {
             </button>
           ))}
         </div>
-        <span className="small muted" style={{ marginLeft: "auto" }}>{filtered.length} produk</span>
+        <span className="toolbar-count">{filtered.length} produk</span>
       </div>
 
       <section className="card">
@@ -333,7 +333,7 @@ export default function ProductsPage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table product-table">
               <thead>
                 <tr>
                   <th>Produk</th>
@@ -363,14 +363,14 @@ export default function ProductsPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="small">{productCategoryPath(product)}</td>
-                      <td className="num nowrap">{formatRupiah(product.sellPrice)}</td>
+                      <td className="category-cell" title={productCategoryPath(product)}>{productCategoryPath(product)}</td>
+                      <td className="num nowrap strong">{formatRupiah(product.sellPrice)}</td>
                       <td className="num nowrap">
                         {product.resellerPrice != null ? formatRupiah(product.resellerPrice) : <span className="muted">-</span>}
                       </td>
-                      <td className="num">
+                      <td className="num nowrap">
                         <span className={`stock-pill stock-${level}`}>{product.stock}</span>
-                        <span className="muted small"> / min {product.minStock}</span>
+                        <span className="stock-min">/ {product.minStock}</span>
                       </td>
                       <td>
                         {!product.active ? (

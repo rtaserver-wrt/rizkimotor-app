@@ -178,7 +178,7 @@ export default function BarcodePage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table barcode-table">
               <thead>
                 <tr>
                   <th style={{ width: 80 }}>Cetak</th>

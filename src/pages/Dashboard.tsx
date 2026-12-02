@@ -15,6 +15,21 @@ import SettingsPage from "./SettingsPage";
 
 type Props = { user: AuthUser; onLogout: () => void };
 
+const NAV_GROUP: Record<ModuleKey, string> = {
+  dashboard: "Utama",
+  kasir: "Utama",
+  transaksi: "Penjualan",
+  pelanggan: "Penjualan",
+  utang: "Penjualan",
+  produk: "Katalog",
+  kategori: "Katalog",
+  barcode: "Katalog",
+  pengguna: "Sistem",
+  pengaturan: "Sistem",
+};
+
+const NAV_GROUP_ORDER = ["Utama", "Penjualan", "Katalog", "Sistem"];
+
 export default function Dashboard({ user, onLogout }: Props) {
   const modules = modulesFor(user.role);
   const [active, setActive] = useState<ModuleKey>(modules[0].key);
@@ -38,6 +53,13 @@ export default function Dashboard({ user, onLogout }: Props) {
     .slice(0, 2)
     .join("")
     .toUpperCase();
+
+  const activeLabel = modules.find((module) => module.key === active)?.label ?? "";
+
+  const groupedModules = NAV_GROUP_ORDER.map((label) => ({
+    label,
+    modules: modules.filter((module) => NAV_GROUP[module.key] === label),
+  })).filter((group) => group.modules.length > 0);
 
   const page = (() => {
     switch (active) {
@@ -68,10 +90,10 @@ export default function Dashboard({ user, onLogout }: Props) {
 
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#konten-utama">Lewati ke konten</a>
       {menuOpen ? (
         <div
-          className="modal-backdrop"
-          style={{ zIndex: 29, background: "rgba(0,0,0,0.5)" }}
+          className="modal-backdrop sidebar-backdrop"
           onClick={() => setMenuOpen(false)}
           aria-hidden="true"
         />
@@ -79,39 +101,45 @@ export default function Dashboard({ user, onLogout }: Props) {
       <aside className={`sidebar ${menuOpen ? "open" : ""}`} aria-label="Menu utama">
         <div className="sidebar-head">
           <div className="brand-mark" aria-hidden="true">
-            <IconWrench size={16} />
+            <IconWrench size={17} />
           </div>
           <div className="brand-text">
             <strong>RIZKI MOTOR</strong>
-            <span>Point of Sale</span>
+            <span>POS &amp; Stok Bengkel</span>
           </div>
           <button
             type="button"
             className="btn btn-ghost btn-icon sidebar-close"
-            style={{ marginLeft: "auto" }}
             onClick={() => setMenuOpen(false)}
             aria-label="Tutup menu"
           >
             <IconX size={16} />
           </button>
         </div>
-        <nav className="nav-list">
-          {modules.map((module) => {
-            const Icon = ICONS[module.icon];
-            return (
-              <button
-                key={module.key}
-                type="button"
-                className={`nav-item ${module.key === active ? "active" : ""}`}
-                aria-current={module.key === active ? "page" : undefined}
-                onClick={() => openModule(module.key)}
-              >
-                <Icon size={16} />
-                <span>{module.label}</span>
-              </button>
-            );
-          })}
+
+        <nav className="nav-list" aria-label="Navigasi modul">
+          {groupedModules.map((group) => (
+            <div className="nav-group" key={group.label}>
+              <p className="nav-group-label">{group.label}</p>
+              {group.modules.map((module) => {
+                const Icon = ICONS[module.icon];
+                return (
+                  <button
+                    key={module.key}
+                    type="button"
+                    className={`nav-item ${module.key === active ? "active" : ""}`}
+                    aria-current={module.key === active ? "page" : undefined}
+                    onClick={() => openModule(module.key)}
+                  >
+                    <Icon size={16} />
+                    <span>{module.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
+
         <div className="sidebar-foot">
           <ThemeToggle />
           <div className="sidebar-user">
@@ -132,10 +160,14 @@ export default function Dashboard({ user, onLogout }: Props) {
           <button type="button" className="btn btn-ghost btn-icon" onClick={() => setMenuOpen(true)} aria-label="Buka menu">
             <IconMenu size={18} />
           </button>
-          <div className="brand-mark" aria-hidden="true"><IconWrench size={15} /></div>
-          <strong style={{ fontSize: "0.8rem" }}>RIZKI MOTOR</strong>
+          <div className="brand-mark brand-mark-sm" aria-hidden="true"><IconWrench size={14} /></div>
+          <div className="mobile-brand">
+            <strong>RIZKI MOTOR</strong>
+            <span>{activeLabel}</span>
+          </div>
+          <div className="avatar avatar-sm" aria-hidden="true">{initials || "RM"}</div>
         </div>
-        <main className="page-scroll">{page}</main>
+        <main className="page-scroll" id="konten-utama">{page}</main>
       </div>
     </div>
   );

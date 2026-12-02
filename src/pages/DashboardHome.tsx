@@ -1,18 +1,26 @@
 import { useEffect, useState } from "react";
 import type { ModuleKey } from "../auth";
 import { formatRupiah } from "../products";
-import { salesApi, type DashboardStats, type SaleSummary } from "../sales";
+import { PAYMENT_LABEL, salesApi, type DashboardStats, type SaleSummary } from "../sales";
 import { debtsApi, type DebtSummary } from "../debts";
 import { formatDateTime } from "../ui";
 import {
-  IconAlert,
-  IconChart,
+  IconArrowRight,
   IconClock,
   IconPackage,
   IconReceipt,
   IconTrend,
   IconWallet,
 } from "../icons";
+
+const dayParts = (value: string) => {
+  const date = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return { name: value, number: "" };
+  return {
+    name: date.toLocaleDateString("id-ID", { weekday: "short" }),
+    number: date.toLocaleDateString("id-ID", { day: "2-digit" }),
+  };
+};
 
 export default function DashboardHome({ onNavigate }: { onNavigate: (key: ModuleKey) => void }) {
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -30,16 +38,25 @@ export default function DashboardHome({ onNavigate }: { onNavigate: (key: Module
       .catch(() => undefined);
   }, []);
 
-  const maxDaily = Math.max(1, ...(stats?.daily.map((point) => point.revenue) ?? [1]));
+  const daily = stats?.daily ?? [];
+  const maxDaily = Math.max(1, ...daily.map((point) => point.revenue));
+  const average = stats && stats.todayCount > 0 ? Math.round(stats.todayRevenue / stats.todayCount) : 0;
+  const unpaidDebts = (debts?.unpaidCount ?? 0) + (debts?.partialCount ?? 0);
+  const todayLabel = new Date().toLocaleDateString("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
 
   return (
-    <div className="page">
-      <header className="page-head">
+    <div className="page dashboard-page">
+      <header className="page-head dashboard-head">
         <div>
           <h1>Dashboard</h1>
-          <p>Ringkasan aktivitas toko hari ini.</p>
+          <p>Pantau penjualan, stok, dan aktivitas toko hari ini.</p>
         </div>
         <div className="page-actions">
+          <span className="date-chip">{todayLabel}</span>
           <button type="button" className="btn btn-primary" onClick={() => onNavigate("kasir")}>
             <IconReceipt size={15} /> Buka Kasir
           </button>
@@ -54,159 +71,213 @@ export default function DashboardHome({ onNavigate }: { onNavigate: (key: Module
         </div>
       ) : (
         <>
-          <section className="stat-grid" aria-label="Ringkasan statistik">
-            <button type="button" className="card stat-card" onClick={() => onNavigate("produk")}>
-              <div className="stat-icon brand"><IconPackage size={18} /></div>
-              <div>
-                <p className="stat-label">Total Produk</p>
-                <p className="stat-value">{stats.productCount}</p>
-                <p className="stat-sub">{stats.categoryCount} kategori</p>
-              </div>
-            </button>
-            <button type="button" className="card stat-card" onClick={() => onNavigate("transaksi")}>
-              <div className="stat-icon blue"><IconClock size={18} /></div>
-              <div>
-                <p className="stat-label">Transaksi Hari Ini</p>
-                <p className="stat-value">{stats.todayCount}</p>
-                <p className="stat-sub">dari {stats.totalTransactions} total</p>
-              </div>
-            </button>
-            <button type="button" className="card stat-card" onClick={() => onNavigate("transaksi")}>
-              <div className="stat-icon green"><IconTrend size={18} /></div>
-              <div>
-                <p className="stat-label">Pendapatan Hari Ini</p>
-                <p className="stat-value">{formatRupiah(stats.todayRevenue)}</p>
-                <p className="stat-sub">Total {formatRupiah(stats.totalRevenue)}</p>
-              </div>
-            </button>
-            <button type="button" className="card stat-card" onClick={() => onNavigate("utang")}>
-              <div className="stat-icon amber"><IconWallet size={18} /></div>
-              <div>
-                <p className="stat-label">Utang Berjalan</p>
-                <p className="stat-value">{formatRupiah(debts?.outstanding ?? 0)}</p>
-                <p className="stat-sub">
-                  {(debts?.unpaidCount ?? 0) + (debts?.partialCount ?? 0)} catatan belum lunas
-                </p>
-              </div>
-            </button>
-          </section>
-
-          <div className="dash-grid">
-            <section className="card">
-              <div className="card-head">
-                <span className="section-title"><IconClock size={14} /> Penjualan 7 Hari</span>
-                <span className="badge badge-brand">{formatRupiah(stats.monthRevenue)}</span>
-              </div>
-              <div className="card-pad">
-                <div className="bar-chart" aria-hidden="true">
-                  {stats.daily.map((point, index) => (
-                    <div
-                      key={point.date}
-                      className={`bar ${index === stats.daily.length - 1 ? "today" : ""}`}
-                      style={{ height: `${Math.max(6, (point.revenue / maxDaily) * 100)}%` }}
-                      title={`${point.date}: ${formatRupiah(point.revenue)}`}
-                    />
-                  ))}
+          <section className="dashboard-overview" aria-label="Ringkasan hari ini">
+            <article className="revenue-panel">
+              <div className="revenue-top">
+                <div>
+                  <p className="revenue-label">Pendapatan hari ini</p>
+                  <p className="revenue-amount">{formatRupiah(stats.todayRevenue)}</p>
                 </div>
-                {stats.daily.map((point) => (
-                  <div className="kv" key={point.date}>
-                    <span>{new Date(point.date + "T00:00:00").toLocaleDateString("id-ID", { weekday: "short", day: "2-digit", month: "short" })}</span>
-                    <strong>{formatRupiah(point.revenue)} <span className="muted small">({point.count})</span></strong>
-                  </div>
-                ))}
+                <span className="revenue-badge">
+                  <IconTrend size={14} />
+                  {stats.todayCount} transaksi
+                </span>
               </div>
-            </section>
 
-            <section className="card">
-              <div className="card-head">
-                <span className="section-title"><IconAlert size={14} /> Stok Menipis</span>
-                <button type="button" className="card-link" onClick={() => onNavigate("produk")}>
-                  Kelola
-                </button>
+              <div className="revenue-stats">
+                <div>
+                  <span>Rata-rata / transaksi</span>
+                  <strong>{formatRupiah(average)}</strong>
+                </div>
+                <div>
+                  <span>Pendapatan bulan ini</span>
+                  <strong>{formatRupiah(stats.monthRevenue)}</strong>
+                </div>
+                <div>
+                  <span>Transaksi bulan ini</span>
+                  <strong>{stats.monthCount}</strong>
+                </div>
               </div>
-              <div className="card-pad">
-                {stats.lowStock.length === 0 ? (
-                  <p className="muted small">Semua stok masih aman.</p>
-                ) : (
-                  <div className="mini-list">
-                    {stats.lowStock.map((item) => (
-                      <div className="mini-item" key={item.id}>
-                        <div className="mini-item-main">
-                          <p>{item.name}</p>
-                          <span>{item.categoryName ?? "Tanpa kategori"} · min {item.minStock}</span>
+
+              <div className="chart-block">
+                <div className="chart-head">
+                  <span>Penjualan 7 hari terakhir</span>
+                  <strong>Puncak {formatRupiah(maxDaily)}</strong>
+                </div>
+                <div className="revenue-chart" role="img" aria-label="Grafik penjualan tujuh hari terakhir">
+                  {daily.map((point, index) => {
+                    const part = dayParts(point.date);
+                    const height = Math.max(5, Math.round((point.revenue / maxDaily) * 100));
+                    const isToday = index === daily.length - 1;
+                    return (
+                      <div
+                        className={`chart-column ${isToday ? "today" : ""}`}
+                        key={point.date}
+                        title={`${part.name} ${part.number}: ${formatRupiah(point.revenue)} (${point.count} transaksi)`}
+                      >
+                        <div className="chart-track">
+                          <div className="chart-fill" style={{ height: `${height}%` }} />
                         </div>
-                        <span className={`badge ${item.stock <= 0 ? "badge-danger" : "badge-warning"}`}>
-                          {item.stock <= 0 ? "Habis" : `${item.stock} sisa`}
-                        </span>
+                        <span className="chart-day">{part.name}</span>
+                        <span className="chart-date">{part.number}</span>
                       </div>
-                    ))}
-                  </div>
-                )}
+                    );
+                  })}
+                </div>
               </div>
-            </section>
+            </article>
 
-            <section className="card">
-              <div className="card-head">
-                <span className="section-title"><IconChart size={14} /> Produk Terlaris</span>
-              </div>
-              <div className="card-pad">
-                {stats.topProducts.length === 0 ? (
-                  <p className="muted small">Belum ada penjualan.</p>
-                ) : (
-                  <div className="mini-list">
-                    {stats.topProducts.map((product) => (
-                      <div className="mini-item" key={product.name}>
-                        <div className="mini-item-main">
-                          <p>{product.name}</p>
-                          <span>{product.qty} terjual</span>
-                        </div>
-                        <span className="small mono">{formatRupiah(product.revenue)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </section>
-          </div>
+            <div className="metric-stack">
+              <button type="button" className="metric-tile" onClick={() => onNavigate("transaksi")}>
+                <span className="metric-icon"><IconClock size={17} /></span>
+                <span className="metric-copy">
+                  <span>Transaksi hari ini</span>
+                  <strong>{stats.todayCount}</strong>
+                  <small>dari {stats.totalTransactions} transaksi total</small>
+                </span>
+                <IconArrowRight className="metric-arrow" size={15} />
+              </button>
 
-          <section className="card">
-            <div className="card-head">
-              <span className="section-title"><IconReceipt size={14} /> Transaksi Terakhir</span>
-              <button type="button" className="card-link" onClick={() => onNavigate("transaksi")}>
-                Lihat semua
+              <button type="button" className="metric-tile" onClick={() => onNavigate("produk")}>
+                <span className="metric-icon"><IconPackage size={17} /></span>
+                <span className="metric-copy">
+                  <span>Produk aktif</span>
+                  <strong>{stats.productCount}</strong>
+                  <small>tersebar di {stats.categoryCount} kategori</small>
+                </span>
+                <IconArrowRight className="metric-arrow" size={15} />
+              </button>
+
+              <button type="button" className="metric-tile debt-tile" onClick={() => onNavigate("utang")}>
+                <span className="metric-icon"><IconWallet size={17} /></span>
+                <span className="metric-copy">
+                  <span>Utang berjalan</span>
+                  <strong>{formatRupiah(debts?.outstanding ?? 0)}</strong>
+                  <small>{unpaidDebts} catatan belum lunas</small>
+                </span>
+                <IconArrowRight className="metric-arrow" size={15} />
               </button>
             </div>
-            {stats.recent.length === 0 ? (
-              <p className="muted small" style={{ padding: "1rem" }}>Belum ada transaksi.</p>
-            ) : (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Invoice</th>
-                      <th>Kasir</th>
-                      <th>Pelanggan</th>
-                      <th className="num">Item</th>
-                      <th className="num">Total</th>
-                      <th className="num">Waktu</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {stats.recent.map((sale: SaleSummary) => (
-                      <tr key={sale.id}>
-                        <td className="mono">{sale.invoice}</td>
-                        <td>{sale.cashierName}</td>
-                        <td>{sale.customerName ?? "-"}</td>
-                        <td className="num">{sale.itemCount}</td>
-                        <td className="num">{formatRupiah(sale.total)}</td>
-                        <td className="num nowrap">{formatDateTime(sale.createdAt)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
           </section>
+
+          <div className="dashboard-columns">
+            <section className="card recent-card">
+              <div className="card-head">
+                <div>
+                  <h2>Transaksi terakhir</h2>
+                  <p className="card-subtitle">Penjualan yang baru selesai diproses.</p>
+                </div>
+                <button type="button" className="card-link" onClick={() => onNavigate("transaksi")}>
+                  Lihat semua <IconArrowRight size={13} />
+                </button>
+              </div>
+              {stats.recent.length === 0 ? (
+                <div className="mini-empty">
+                  <IconReceipt size={22} />
+                  <p>Belum ada transaksi.</p>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate("kasir")}>
+                    Mulai transaksi
+                  </button>
+                </div>
+              ) : (
+                <div className="table-wrap">
+                  <table className="data-table compact-table">
+                    <thead>
+                      <tr>
+                        <th>Invoice</th>
+                        <th>Pelanggan</th>
+                        <th>Metode</th>
+                        <th className="num">Total</th>
+                        <th className="num">Waktu</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {stats.recent.slice(0, 6).map((sale: SaleSummary) => (
+                        <tr key={sale.id}>
+                          <td>
+                            <p className="mono strong">{sale.invoice}</p>
+                            <p className="table-sub">Kasir {sale.cashierName}</p>
+                          </td>
+                          <td>{sale.customerName ?? <span className="muted">Umum</span>}</td>
+                          <td><span className={`method-tag method-${sale.method}`}>{PAYMENT_LABEL[sale.method]}</span></td>
+                          <td className="num strong nowrap">{formatRupiah(sale.total)}</td>
+                          <td className="num nowrap muted">{formatDateTime(sale.createdAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <div className="dashboard-side-stack">
+              <section className="card">
+                <div className="card-head">
+                  <div>
+                    <h2>Stok perlu perhatian</h2>
+                    <p className="card-subtitle">Produk yang sudah menipis atau habis.</p>
+                  </div>
+                  <button type="button" className="card-link" onClick={() => onNavigate("produk")}>
+                    Kelola
+                  </button>
+                </div>
+                {stats.lowStock.length === 0 ? (
+                  <div className="mini-empty compact">
+                    <IconPackage size={20} />
+                    <p>Semua stok aman.</p>
+                  </div>
+                ) : (
+                  <div className="stock-list">
+                    {stats.lowStock.slice(0, 5).map((item) => (
+                      <button
+                        type="button"
+                        className="stock-row"
+                        key={item.id}
+                        onClick={() => onNavigate("produk")}
+                      >
+                        <span className={`stock-dot ${item.stock <= 0 ? "out" : "low"}`} />
+                        <span className="stock-info">
+                          <strong>{item.name}</strong>
+                          <small>{item.categoryName ?? item.code}</small>
+                        </span>
+                        <span className={`stock-count ${item.stock <= 0 ? "out" : "low"}`}>
+                          {item.stock <= 0 ? "Habis" : `${item.stock} / min ${item.minStock}`}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="card top-products-card">
+                <div className="card-head">
+                  <div>
+                    <h2>Produk terlaris</h2>
+                    <p className="card-subtitle">Paling banyak terjual.</p>
+                  </div>
+                </div>
+                {stats.topProducts.length === 0 ? (
+                  <div className="mini-empty compact">
+                    <IconTrend size={20} />
+                    <p>Belum ada data penjualan.</p>
+                  </div>
+                ) : (
+                  <ol className="rank-list">
+                    {stats.topProducts.slice(0, 4).map((item, index) => (
+                      <li key={item.name}>
+                        <span className="rank-number">{String(index + 1).padStart(2, "0")}</span>
+                        <span className="rank-info">
+                          <strong>{item.name}</strong>
+                          <small>{item.qty} terjual</small>
+                        </span>
+                        <span className="rank-revenue">{formatRupiah(item.revenue)}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+            </div>
+          </div>
         </>
       )}
     </div>
