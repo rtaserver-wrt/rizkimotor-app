@@ -44,7 +44,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg3MEY0ODlERjNCOEFFRkEKUldUNnJyanpuVWdQaDBvUkdROWZCT1IzVkZ1Z3pQY0VXMk1pdm9kc1dkdDFrcGNkUFp1aDJsZ0MK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQzNkM1NEQ5OEZGQTAzQTkKUldTcEEvcVAyVlJzMDdnS2xyblY3OWZPKzJ1NUh1bnE1M3BZcktDVVNTOW4ycXNDUUlyNldoc1QK",
       "endpoints": [
         "https://github.com/rtaserver/rizkimotor-app/releases/latest/download/latest.json"
       ],

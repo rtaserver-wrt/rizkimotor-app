@@ -126,11 +126,18 @@ Pembaruan memakai tanda tangan **minisign** (bukan code signing OS). Kunci publi
 - `TAURI_SIGNING_PRIVATE_KEY` - isi berkas kunci privat minisign.
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` - password kunci privat tersebut.
 
+Siapkan secret saat pertama kali mengaktifkan rilis updater:
+
+1. Buat keypair lokal dengan `npm run tauri -- signer generate --write-keys <path-kunci>`. Simpan private key di tempat aman dan jangan commit atau membagikannya.
+2. Salin isi file private key ke repository **Settings > Secrets and variables > Actions** dengan nama `TAURI_SIGNING_PRIVATE_KEY`. Bila key memakai password, tambahkan `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` juga.
+3. Ganti nilai `plugins.updater.pubkey` di `src-tauri/tauri.conf.json` dengan isi file `<path-kunci>.pub`, lalu commit perubahan tersebut.
+
 Endpoints pembaruan mengarah ke `https://github.com/rtaserver/rizkimotor-app/releases/latest/download/latest.json`. Workflow rilis membuat `latest.json` dari `CHANGELOG.md`, menyertakan URL dan signature untuk Windows, macOS (Intel & Apple Silicon), dan Linux, lalu mengunggahnya bersama artifact lain. Jangan menghapus `latest.json` atau berkas `.sig` dari rilis, karena pemeriksaan pembaruan akan gagal.
 
 Catatan:
 
 - Pembaruan otomatis hanya tersedia untuk instalasi yang dibangun mulai v0.2.0. Instalasi lama perlu memasang v0.2.0 secara manual satu kali.
+- Setelah public key dirotasi, instalasi yang memakai key sebelumnya tidak dapat memverifikasi update baru; pasang build baru secara manual satu kali.
 - Di Linux, pembaruan otomatis hanya untuk **AppImage**. Paket DEB/RPM diperbarui manual melalui package manager.
 - Versi portable Windows tidak ikut diperbarui otomatis; gunakan installer NSIS agar pembaruan dapat dipasang.
 - Jika kunci privat hilang, pengguna tidak dapat menerima pembaruan berikutnya sampai aplikasi dipasang ulang dengan kunci baru. Simpan cadangan kunci di tempat aman.

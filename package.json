@@ -8,9 +8,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+
+    "tauri:key": "tauri signer generate --write-keys tauri-updater.key"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
