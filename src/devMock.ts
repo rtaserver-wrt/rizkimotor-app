@@ -320,7 +320,7 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
 
     case "get_settings": return settings;
     case "save_settings": Object.assign(settings, a.settings); return settings;
-    case "list_printers": return ["EPSON TM-T82", "Microsoft Print to PDF"];
+    case "list_printers": return [{ name: "EPSON TM-T82", isDefault: true }, { name: "Microsoft Print to PDF", isDefault: false }];
     case "test_print": return "Halaman tes berhasil dikirim ke printer.";
 
     default: throw new Error(`Mock belum menangani perintah: ${cmd}`);

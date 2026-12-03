@@ -4,7 +4,8 @@ import { IconBarcode, IconPrint, IconSearch } from "../icons";
 import { formatRupiah, productsApi, type Product } from "../products";
 import { priceCodeOrDash } from "../priceCode";
 import { printBarcodeLabels } from "../print";
-import { digitsOnly, useToast } from "../ui";
+import { ErrorState, digitsOnly, useToast } from "../ui";
+import { humanError } from "../errors";
 
 function PriceCodeChip({ label, code }: { label: string; code: string }) {
   return (
@@ -20,12 +21,14 @@ export default function BarcodePage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Record<number, number>>({});
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [showNormalPrice, setShowNormalPrice] = useState(false);
   const [showPriceCode, setShowPriceCode] = useState(true);
 
   const load = useCallback(() => {
+  setLoadError(null);
     setLoading(true);
     productsApi
       .listProducts("")
@@ -33,7 +36,10 @@ export default function BarcodePage() {
         setProducts(rows);
         if (rows.length > 0) setPreviewId((current) => current ?? rows[0].id);
       })
-      .catch((err) => toast("error", String(err)))
+      .catch((err) => {
+        const message = humanError(err);
+        setLoadError(message);
+      })
       .finally(() => setLoading(false));
   }, [toast]);
 
@@ -134,6 +140,7 @@ export default function BarcodePage() {
           <IconSearch size={15} />
           <input
             className="input"
+            aria-label="Cari produk untuk label barcode"
             placeholder="Cari produk..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -170,6 +177,8 @@ export default function BarcodePage() {
       <section className="card">
         {loading ? (
           <div className="loading-row"><span className="spinner" /> Memuat produk...</div>
+        ) : loadError ? (
+          <ErrorState title="Produk gagal dimuat" description={loadError} onRetry={load} />
         ) : filtered.length === 0 ? (
           <div className="empty-state">
             <div className="empty-icon"><IconBarcode size={30} /></div>
@@ -204,8 +213,10 @@ export default function BarcodePage() {
                           style={{ width: 16, height: 16, accentColor: "var(--primary)" }}
                         />
                       </td>
-                      <td>
-                        <p style={{ fontWeight: 600 }}>{product.name}</p>
+                        <td>
+                        <button type="button" className="row-link" onClick={(event) => { event.stopPropagation(); setPreviewId(product.id); }}>
+                        {product.name}
+                        </button>
                         <p className="small muted">{product.code}</p>
                       </td>
                       <td><Barcode128 value={product.code} height={22} showText={false} className="barcode-mini" /></td>

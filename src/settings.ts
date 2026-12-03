@@ -2,6 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type PrinterMode = "windows" | "network";
 
+export type PrinterInfo = {
+  name: string;
+  isDefault: boolean;
+};
+
 export type Settings = {
   storeName: string;
   storeAddress: string;
@@ -18,7 +23,7 @@ export type Settings = {
 export const settingsApi = {
   get: () => invoke<Settings>("get_settings"),
   save: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
-  listPrinters: () => invoke<string[]>("list_printers"),
+  listPrinters: () => invoke<PrinterInfo[]>("list_printers"),
   testPrint: () => invoke<string>("test_print"),
 };
 

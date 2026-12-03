@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IconEdit, IconPlus, IconTag, IconTrash } from "../icons";
 import { productsApi, type CategoryRow } from "../products";
-import { Modal, useToast } from "../ui";
+import { ConfirmDialog, ErrorState, Modal, useToast } from "../ui";
+import { humanError } from "../errors";
 
 export default function CategoriesPage() {
   const toast = useToast();
   const [rows, setRows] = useState<CategoryRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<CategoryRow | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<CategoryRow | null>(null);
   const [name, setName] = useState("");
@@ -14,11 +18,15 @@ export default function CategoriesPage() {
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(() => {
+  setLoadError(null);
     setLoading(true);
     productsApi
       .listCategoryRows()
       .then(setRows)
-      .catch((err) => toast("error", String(err)))
+      .catch((err) => {
+        const message = humanError(err);
+        setLoadError(message);
+      })
       .finally(() => setLoading(false));
   }, [toast]);
 
@@ -64,20 +72,24 @@ export default function CategoriesPage() {
       setOpen(false);
       load();
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
     } finally {
       setSaving(false);
     }
   };
 
-  const remove = async (row: CategoryRow) => {
-    if (!window.confirm(`Hapus kategori "${row.name}"?`)) return;
+  const remove = async () => {
+    if (!deleting) return;
+    setDeleteBusy(true);
     try {
-      await productsApi.deleteCategory(row.id);
-      toast("success", "Kategori dihapus.");
+      await productsApi.deleteCategory(deleting.id);
+      toast("success", `Kategori "${deleting.name}" dihapus.`);
+      setDeleting(null);
       load();
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -96,13 +108,15 @@ export default function CategoriesPage() {
       </header>
 
       <div className="toolbar">
-        <span className="badge badge-neutral">{parents.length} kategori induk</span>
-        <span className="badge badge-neutral">{rows.length - parents.length} sub-kategori</span>
-        <span className="badge badge-brand">{totalProducts} produk terkait</span>
+        <span className="badge badge-neutral">{loadError ? "—" : `${parents.length} kategori induk`}</span>
+        <span className="badge badge-neutral">{loadError ? "—" : `${rows.length - parents.length} sub-kategori`}</span>
+        <span className="badge badge-brand">{loadError ? "—" : `${totalProducts} produk terkait`}</span>
       </div>
 
       {loading ? (
         <div className="loading-row"><span className="spinner" /> Memuat kategori...</div>
+      ) : loadError ? (
+        <section className="card"><ErrorState title="Kategori gagal dimuat" description={loadError} onRetry={load} /></section>
       ) : parents.length === 0 ? (
         <div className="card empty-state">
           <div className="empty-icon"><IconTag size={30} /></div>
@@ -134,7 +148,7 @@ export default function CategoriesPage() {
                     <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openEdit(parent)} title="Edit" aria-label="Edit">
                       <IconEdit size={13} />
                     </button>
-                    <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => remove(parent)} title="Hapus" aria-label="Hapus" style={{ color: "var(--red)" }}>
+                    <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setDeleting(parent)} title="Hapus" aria-label="Hapus" style={{ color: "var(--red)" }}>
                       <IconTrash size={13} />
                     </button>
                   </div>
@@ -203,6 +217,18 @@ export default function CategoriesPage() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title="Hapus kategori?"
+        description={deleting ? `${deleting.name} akan dihapus. Sub-kategori dan produk di dalamnya harus dipindahkan terlebih dahulu.` : ""}
+        confirmLabel="Hapus kategori"
+        busy={deleteBusy}
+        onConfirm={remove}
+        onClose={() => {
+          if (!deleteBusy) setDeleting(null);
+        }}
+      />
     </div>
   );
 }

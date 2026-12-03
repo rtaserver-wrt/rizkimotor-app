@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { authApi, ROLE_LABEL, type AuthUser, type Role } from "../auth";
 import { IconEdit, IconPlus, IconUsers } from "../icons";
-import { Modal, useToast } from "../ui";
+import { ConfirmDialog, ErrorState, Modal, useToast } from "../ui";
+import { humanError } from "../errors";
 
 export default function UsersPage({ currentUserId }: { currentUserId: number }) {
   const toast = useToast();
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<AuthUser | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<AuthUser | null>(null);
   const [name, setName] = useState("");
@@ -16,11 +20,15 @@ export default function UsersPage({ currentUserId }: { currentUserId: number }) 
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(() => {
+  setLoadError(null);
     setLoading(true);
     authApi
       .listUsers()
       .then(setUsers)
-      .catch((err) => toast("error", String(err)))
+      .catch((err) => {
+        const message = humanError(err);
+        setLoadError(message);
+      })
       .finally(() => setLoading(false));
   }, [toast]);
 
@@ -75,20 +83,24 @@ export default function UsersPage({ currentUserId }: { currentUserId: number }) 
       setOpen(false);
       load();
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
     } finally {
       setSaving(false);
     }
   };
 
-  const toggle = async (user: AuthUser) => {
-    if (!window.confirm(`${user.active ? "Nonaktifkan" : "Aktifkan"} akun ${user.name}?`)) return;
+  const toggle = async () => {
+    if (!confirming) return;
+    setConfirmBusy(true);
     try {
-      await authApi.setUserActive(user.id, !user.active);
-      toast("success", user.active ? "Akun dinonaktifkan." : "Akun diaktifkan.");
+      await authApi.setUserActive(confirming.id, !confirming.active);
+      toast("success", confirming.active ? "Akun dinonaktifkan." : "Akun diaktifkan.");
+      setConfirming(null);
       load();
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
@@ -109,6 +121,8 @@ export default function UsersPage({ currentUserId }: { currentUserId: number }) 
       <section className="card">
         {loading ? (
           <div className="loading-row"><span className="spinner" /> Memuat akun...</div>
+        ) : loadError ? (
+          <ErrorState title="Akun gagal dimuat" description={loadError} onRetry={load} />
         ) : users.length === 0 ? (
           <div className="empty-state">
             <div className="empty-icon"><IconUsers size={30} /></div>
@@ -153,7 +167,7 @@ export default function UsersPage({ currentUserId }: { currentUserId: number }) 
                           <IconEdit size={14} />
                         </button>
                         {user.id !== currentUserId ? (
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggle(user)}>
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirming(user)}>
                             {user.active ? "Nonaktifkan" : "Aktifkan"}
                           </button>
                         ) : null}
@@ -209,6 +223,21 @@ export default function UsersPage({ currentUserId }: { currentUserId: number }) 
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={confirming !== null}
+        title={confirming?.active ? "Nonaktifkan akun?" : "Aktifkan akun?"}
+        description={confirming ? confirming.active
+          ? `${confirming.name} tidak akan bisa masuk sampai akun diaktifkan lagi.`
+          : `${confirming.name} akan bisa masuk kembali dengan password yang sama.` : ""}
+        confirmLabel={confirming?.active ? "Nonaktifkan" : "Aktifkan"}
+        tone={confirming?.active ? "danger" : "primary"}
+        busy={confirmBusy}
+        onConfirm={toggle}
+        onClose={() => {
+          if (!confirmBusy) setConfirming(null);
+        }}
+      />
     </div>
   );
 }

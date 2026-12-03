@@ -117,7 +117,7 @@ pub fn save_settings(state: State<AppState>, settings: Settings) -> Result<Setti
 }
 
 #[tauri::command]
-pub fn list_printers(state: State<AppState>) -> Result<Vec<String>, String> {
+pub fn list_printers(state: State<AppState>) -> Result<Vec<crate::printer::PrinterInfo>, String> {
     require_role(&state, MANAGERS)?;
     crate::printer::list_printers()
 }

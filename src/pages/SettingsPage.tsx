@@ -1,13 +1,102 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { authApi } from "../auth";
-import { IconPrint, IconSettings } from "../icons";
-import { PAPER_LABEL, settingsApi, type Settings } from "../settings";
-import { useToast } from "../ui";
+import { IconCheck, IconPrint, IconRefresh, IconSettings } from "../icons";
+import { PAPER_LABEL, settingsApi, type PrinterInfo, type Settings } from "../settings";
+import { humanError } from "../errors";
+import { ErrorState, useToast } from "../ui";
+
+type DetectState =
+  | { kind: "idle" }
+  | { kind: "scanning" }
+  | { kind: "done"; at: string }
+  | { kind: "error"; message: string };
+
+function formatClock(date: Date) {
+  return date.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+}
+
+function PrinterDetectPanel({
+  printers,
+  status,
+  selected,
+  detecting,
+  onDetect,
+  onSelect,
+}: {
+  printers: PrinterInfo[];
+  status: DetectState;
+  selected: string;
+  detecting: boolean;
+  onDetect: () => void;
+  onSelect: (name: string) => void;
+}) {
+  return (
+    <div className={`printer-detect ${status.kind === "error" ? "has-error" : ""}`}>
+      <div className="printer-detect-head">
+        <div>
+          <p className="printer-detect-title">
+            Printer terdeteksi
+            <span className={`detect-count ${printers.length > 0 ? "ok" : ""}`}>{printers.length}</span>
+          </p>
+          <p className="printer-detect-note">
+            {status.kind === "scanning"
+              ? "Memindai printer yang terpasang di Windows..."
+              : status.kind === "error"
+                ? status.message
+                : status.kind === "done"
+                  ? `Diperbarui pukul ${status.at} · printer bawaan Windows ditandai Default.`
+                  : "Daftar printer yang terpasang di Windows, termasuk printer jaringan yang sudah ditambahkan."}
+          </p>
+        </div>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onDetect} disabled={detecting}>
+          <IconRefresh size={14} /> Deteksi ulang
+        </button>
+      </div>
+
+      {status.kind === "scanning" ? (
+        <div className="loading-row"><span className="spinner" /> Memindai printer...</div>
+      ) : printers.length === 0 ? (
+        <div className="printer-empty">
+          <p>Belum ada printer terdeteksi.</p>
+          <p className="small muted">
+            Pasang printer di Windows, pastikan layanan Print Spooler berjalan, lalu tekan Deteksi ulang.
+          </p>
+        </div>
+      ) : (
+        <ul className="printer-list">
+          {printers.map((printer) => {
+            const active = selected.trim() === printer.name;
+            return (
+              <li key={printer.name}>
+                <button
+                  type="button"
+                  className={`printer-item ${active ? "active" : ""}`}
+                  onClick={() => onSelect(printer.name)}
+                  aria-pressed={active}
+                >
+                  <span className="printer-item-icon"><IconPrint size={15} /></span>
+                  <span className="printer-item-body">
+                    <strong>{printer.name}</strong>
+                    <span>{printer.isDefault ? "Printer default Windows" : "Printer terpasang"}</span>
+                  </span>
+                  {printer.isDefault ? <span className="printer-badge">Default</span> : null}
+                  <span className="printer-item-check">{active ? <IconCheck size={14} /> : null}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export default function SettingsPage() {
   const toast = useToast();
   const [form, setForm] = useState<Settings | null>(null);
-  const [printers, setPrinters] = useState<string[]>([]);
+  const [printers, setPrinters] = useState<PrinterInfo[]>([]);
+  const [detectStatus, setDetectStatus] = useState<DetectState>({ kind: "idle" });
+  const [detecting, setDetecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [oldPassword, setOldPassword] = useState("");
@@ -15,13 +104,38 @@ export default function SettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
 
-  useEffect(() => {
+  async function detectPrinters() {
+    setDetecting(true);
+    setDetectStatus({ kind: "scanning" });
+    try {
+      const found = await settingsApi.listPrinters();
+      setPrinters(found);
+      setDetectStatus({ kind: "done", at: formatClock(new Date()) });
+      setForm((prev) => {
+        if (!prev || prev.printerMode !== "windows" || prev.printerName.trim()) return prev;
+        const preferred = found.find((printer) => printer.isDefault) ?? found[0];
+        return preferred ? { ...prev, printerName: preferred.name } : prev;
+      });
+    } catch (err) {
+      setPrinters([]);
+      setDetectStatus({ kind: "error", message: humanError(err) });
+    } finally {
+      setDetecting(false);
+    }
+  }
+
+  const load = useCallback(() => {
+    setError(null);
     settingsApi
       .get()
       .then(setForm)
-      .catch((err) => setError(String(err)));
-    settingsApi.listPrinters().then(setPrinters).catch(() => setPrinters([]));
+      .catch((err) => setError(humanError(err)));
   }, []);
+
+  useEffect(() => {
+    load();
+    void detectPrinters();
+  }, [load]);
 
   function update<K extends keyof Settings>(key: K, value: Settings[K]) {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
@@ -36,7 +150,7 @@ export default function SettingsPage() {
       setForm(saved);
       toast("success", "Pengaturan disimpan.");
     } catch (err) {
-      setError(String(err));
+      setError(humanError(err));
     } finally {
       setBusy(false);
     }
@@ -49,7 +163,7 @@ export default function SettingsPage() {
       if (form) setForm(await settingsApi.save(form));
       toast("success", await settingsApi.testPrint());
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
     } finally {
       setBusy(false);
     }
@@ -66,7 +180,7 @@ export default function SettingsPage() {
       setNewPassword("");
       setConfirmPassword("");
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
     } finally {
       setPasswordBusy(false);
     }
@@ -76,7 +190,13 @@ export default function SettingsPage() {
     return (
       <div className="page">
         <header className="page-head"><div><h1>Pengaturan</h1></div></header>
-        {error ? <p className="error">{error}</p> : <div className="loading-row"><span className="spinner" /> Memuat...</div>}
+        {error ? (
+          <section className="card">
+            <ErrorState title="Pengaturan gagal dimuat" description={error} onRetry={load} />
+          </section>
+        ) : (
+          <div className="loading-row"><span className="spinner" /> Memuat...</div>
+        )}
       </div>
     );
   }
@@ -133,28 +253,47 @@ export default function SettingsPage() {
             </div>
 
             {form.printerMode === "windows" ? (
-              <label className="field" style={{ maxWidth: 420 }}>
-                <span>Nama printer</span>
-                {printers.length > 0 ? (
-                  <select className="select" value={form.printerName} onChange={(event) => update("printerName", event.target.value)}>
-                    <option value="">— Pilih printer —</option>
-                    {printers.map((name) => (
-                      <option key={name} value={name}>{name}</option>
+                <>
+              <div className="field" style={{ maxWidth: 420 }}>
+                <label className="label" htmlFor="printer-name">Nama printer</label>
+                <div className="field-inline">
+                  <input
+                    id="printer-name"
+                    className="input"
+                    value={form.printerName}
+                    onChange={(event) => update("printerName", event.target.value)}
+                    placeholder="mis. EPSON TM-T82"
+                    list="printer-names"
+                  />
+                  <datalist id="printer-names">
+                    {printers.map((printer) => (
+                      <option key={printer.name} value={printer.name} />
                     ))}
-                  </select>
-                ) : (
-                  <>
-                    <input
-                      className="input"
-                      value={form.printerName}
-                      onChange={(event) => update("printerName", event.target.value)}
-                      placeholder="mis. EPSON TM-T82"
-                    />
-                    <span className="field-help">Belum ada printer terdeteksi. Ketik nama printer sesuai Windows.</span>
-                  </>
-                )}
-              </label>
-            ) : (
+                  </datalist>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={detectPrinters}
+                    disabled={detecting}
+                    title="Deteksi ulang printer terpasang"
+                  >
+                    {detecting ? <span className="spinner" /> : <IconRefresh size={15} />}
+                    Deteksi
+                  </button>
+                </div>
+                <span className="field-help">Tulis nama atau pilih dari printer yang terpasang.</span>
+              </div>
+
+              <PrinterDetectPanel
+                printers={printers}
+                status={detectStatus}
+                selected={form.printerName}
+                detecting={detecting}
+                onDetect={detectPrinters}
+                onSelect={(name) => update("printerName", name)}
+              />
+                </>
+              ) : (
               <div className="form-grid" style={{ maxWidth: 420 }}>
                 <label className="field">
                   <span>Alamat IP printer</span>

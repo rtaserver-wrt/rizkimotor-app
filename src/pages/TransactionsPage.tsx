@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { IconPrint, IconReceipt, IconSearch } from "../icons";
 import { formatRupiah } from "../products";
 import { PAYMENT_LABEL, PRICE_LABEL, salesApi, type Sale, type SaleSummary } from "../sales";
-import { formatDateTime, useToast } from "../ui";
+import { ErrorState, formatDateTime, useToast } from "../ui";
 import { Modal } from "../ui";
+import { humanError } from "../errors";
 import { ReceiptView } from "../Receipt";
 import { settingsApi, type Settings } from "../settings";
 
@@ -14,16 +15,21 @@ export default function TransactionsPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [detail, setDetail] = useState<Sale | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [printing, setPrinting] = useState(false);
 
   const load = useCallback(() => {
+  setLoadError(null);
     setLoading(true);
     salesApi
       .listSales({ search, from: from || undefined, to: to || undefined })
       .then(setRows)
-      .catch((err) => toast("error", String(err)))
+      .catch((err) => {
+        const message = humanError(err);
+        setLoadError(message);
+      })
       .finally(() => setLoading(false));
   }, [search, from, to, toast]);
 
@@ -40,7 +46,7 @@ export default function TransactionsPage() {
     try {
       setDetail(await salesApi.getSaleDetail(id));
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
     }
   };
 
@@ -50,7 +56,7 @@ export default function TransactionsPage() {
       await salesApi.printReceipt(sale.id);
       toast("success", "Struk dikirim ke printer.");
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
     } finally {
       setPrinting(false);
     }
@@ -66,7 +72,7 @@ export default function TransactionsPage() {
           <p>Riwayat penjualan dan cetak ulang struk.</p>
         </div>
         <div className="page-actions">
-          <span className="badge badge-neutral">{rows.length} transaksi</span>
+          <span className="badge badge-neutral">{loadError ? "—" : `${rows.length} transaksi`}</span>
           <span className="badge badge-brand">{formatRupiah(total)}</span>
         </div>
       </header>
@@ -76,6 +82,7 @@ export default function TransactionsPage() {
           <IconSearch size={15} />
           <input
             className="input"
+            aria-label="Cari invoice, pelanggan, atau kasir"
             placeholder="Cari invoice, pelanggan, kasir..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -109,6 +116,8 @@ export default function TransactionsPage() {
       <section className="card">
         {loading ? (
           <div className="loading-row"><span className="spinner" /> Memuat transaksi...</div>
+        ) : loadError ? (
+          <ErrorState title="Transaksi gagal dimuat" description={loadError} onRetry={load} />
         ) : rows.length === 0 ? (
           <div className="empty-state">
             <div className="empty-icon"><IconReceipt size={30} /></div>
@@ -132,7 +141,7 @@ export default function TransactionsPage() {
               <tbody>
                 {rows.map((sale) => (
                   <tr key={sale.id} onClick={() => openDetail(sale.id)} style={{ cursor: "pointer" }}>
-                    <td className="mono">{sale.invoice}</td>
+                    <td className="mono"><button type="button" className="row-link" onClick={() => openDetail(sale.id)}>{sale.invoice}</button></td>
                     <td className="nowrap small">{formatDateTime(sale.createdAt)}</td>
                     <td>{sale.cashierName}</td>
                     <td>{sale.customerName ?? <span className="muted">-</span>}</td>

@@ -4,10 +4,11 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
-import { IconMoon, IconSun, IconX } from "./icons";
+import { IconAlert, IconMoon, IconRefresh, IconSun, IconX } from "./icons";
 
 export const formatDateTime = (value: string) => {
   const date = new Date(value.replace(" ", "T"));
@@ -52,23 +53,32 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback<ToastFn>((kind, message) => {
     const id = Date.now() + Math.random();
     setItems((current) => [...current.slice(-3), { id, kind, message }]);
+    // Only success and info fade on their own; an error stays until it is closed.
+    if (kind === "error") return;
     window.setTimeout(() => {
       setItems((current) => current.filter((item) => item.id !== id));
     }, 4200);
   }, []);
 
+  const close = (id: number) => setItems((current) => current.filter((item) => item.id !== id));
+
   return (
     <ToastContext.Provider value={push}>
       {children}
-      <div className="toast-stack" role="status" aria-live="polite">
+      <div className="toast-stack">
         {items.map((item) => (
-          <div key={item.id} className={`toast toast-${item.kind}`}>
+          <div
+            key={item.id}
+            className={`toast toast-${item.kind}`}
+            role={item.kind === "error" ? "alert" : "status"}
+          >
+            {item.kind === "error" ? <IconAlert size={15} /> : null}
             <span>{item.message}</span>
             <button
               type="button"
               className="toast-close"
-              aria-label="Tutup notifikasi"
-              onClick={() => setItems((current) => current.filter((i) => i.id !== item.id))}
+              aria-label={item.kind === "error" ? "Tutup pesan galat" : "Tutup notifikasi"}
+              onClick={() => close(item.id)}
             >
               <IconX size={14} />
             </button>
@@ -96,23 +106,77 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.documentElement.classList.add("modal-open");
+
+    const focusable = () =>
+      Array.from(
+        dialogRef.current?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      ).filter((element) => element.offsetParent !== null);
+
+    const timer = window.setTimeout(() => {
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const preferred =
+        dialog.querySelector<HTMLElement>("[data-modal-initial]") ??
+        dialog.querySelector<HTMLElement>("input:not([type='hidden']), textarea, select") ??
+        focusable()[0] ??
+        dialog;
+      preferred.focus();
+    }, 0);
+
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const items = focusable();
+      if (items.length === 0) {
+        event.preventDefault();
+        dialogRef.current.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      }
     };
+
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKey);
+      document.documentElement.classList.remove("modal-open");
+      previous?.focus?.();
+    };
+  }, [open]);
 
   if (!open) return null;
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
       <div
+        ref={dialogRef}
         className={`modal ${wide ? "modal-wide" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="modal-head">
@@ -130,6 +194,49 @@ export function Modal({
   );
 }
 
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel = "Hapus",
+  cancelLabel = "Batal",
+  tone = "danger",
+  busy = false,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  tone?: "danger" | "primary";
+  busy?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Modal open={open} title={title} onClose={onClose}>
+      <div className="stack">
+        <p className="confirm-copy">{description}</p>
+        <div className="form-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose} data-modal-initial disabled={busy}>
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            className={`btn ${tone === "danger" ? "btn-danger" : "btn-primary"}`}
+            onClick={onConfirm}
+            disabled={busy}
+          >
+            {busy ? "Memproses..." : confirmLabel}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export function EmptyState({
   icon,
   title,
@@ -144,6 +251,29 @@ export function EmptyState({
       {icon ? <div className="empty-icon">{icon}</div> : null}
       <p className="empty-title">{title}</p>
       {description ? <p className="empty-description">{description}</p> : null}
+    </div>
+  );
+}
+
+export function ErrorState({
+  title = "Data gagal dimuat",
+  description,
+  onRetry,
+}: {
+  title?: string;
+  description?: string;
+  onRetry?: () => void;
+}) {
+  return (
+    <div className="empty-state error-state" role="alert">
+      <div className="empty-icon"><IconAlert size={26} /></div>
+      <p className="empty-title">{title}</p>
+      {description ? <p className="empty-description">{description}</p> : null}
+      {onRetry ? (
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
+          <IconRefresh size={14} /> Coba lagi
+        </button>
+      ) : null}
     </div>
   );
 }

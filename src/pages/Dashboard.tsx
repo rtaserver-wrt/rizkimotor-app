@@ -34,8 +34,7 @@ export default function Dashboard({ user, onLogout }: Props) {
   const modules = modulesFor(user.role);
   const [active, setActive] = useState<ModuleKey>(modules[0].key);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [refreshKey] = useState(0);
-
+ 
   useEffect(() => {
     if (!modules.some((module) => module.key === active)) {
       setActive(modules[0].key);
@@ -64,11 +63,11 @@ export default function Dashboard({ user, onLogout }: Props) {
   const page = (() => {
     switch (active) {
       case "dashboard":
-        return <DashboardHome key={refreshKey} onNavigate={openModule} />;
+        return <DashboardHome onNavigate={openModule} />;
       case "kasir":
-        return <KasirPage key={refreshKey} />;
+        return <KasirPage />;
       case "produk":
-        return <ProductsPage key={refreshKey} />;
+        return <ProductsPage />;
       case "kategori":
         return <CategoriesPage />;
       case "barcode":

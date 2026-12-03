@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ModuleKey } from "../auth";
 import { formatRupiah } from "../products";
 import { PAYMENT_LABEL, salesApi, type DashboardStats, type SaleSummary } from "../sales";
 import { debtsApi, type DebtSummary } from "../debts";
-import { formatDateTime } from "../ui";
+import { ErrorState, formatDateTime } from "../ui";
+import { humanError } from "../errors";
 import {
   IconArrowRight,
   IconClock,
@@ -25,18 +26,28 @@ const dayParts = (value: string) => {
 export default function DashboardHome({ onNavigate }: { onNavigate: (key: ModuleKey) => void }) {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [debts, setDebts] = useState<DebtSummary | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [statsError, setStatsError] = useState<string | null>(null);
+  const [debtsError, setDebtsError] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true);
+    setStatsError(null);
+    setDebtsError(false);
     salesApi
       .dashboardStats()
       .then(setStats)
-      .catch((err) => setError(String(err)));
+      .catch((err) => setStatsError(humanError(err)))
+      .finally(() => setLoading(false));
     debtsApi
       .summary()
       .then(setDebts)
-      .catch(() => undefined);
+      .catch(() => setDebtsError(true));
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const daily = stats?.daily ?? [];
   const maxDaily = Math.max(1, ...daily.map((point) => point.revenue));
@@ -63,13 +74,16 @@ export default function DashboardHome({ onNavigate }: { onNavigate: (key: Module
         </div>
       </header>
 
-      {error ? <p className="error">{error}</p> : null}
-      {!stats ? (
+      {loading ? (
         <div className="loading-row">
           <span className="spinner" aria-hidden="true" />
           <span>Memuat ringkasan...</span>
         </div>
-      ) : (
+      ) : statsError ? (
+        <section className="card">
+          <ErrorState title="Ringkasan gagal dimuat" description={statsError} onRetry={load} />
+        </section>
+      ) : stats ? (
         <>
           <section className="dashboard-overview" aria-label="Ringkasan hari ini">
             <article className="revenue-panel">
@@ -152,8 +166,8 @@ export default function DashboardHome({ onNavigate }: { onNavigate: (key: Module
                 <span className="metric-icon"><IconWallet size={17} /></span>
                 <span className="metric-copy">
                   <span>Utang berjalan</span>
-                  <strong>{formatRupiah(debts?.outstanding ?? 0)}</strong>
-                  <small>{unpaidDebts} catatan belum lunas</small>
+                  <strong>{debtsError ? "—" : formatRupiah(debts?.outstanding ?? 0)}</strong>
+                  <small>{debtsError ? "Data utang tidak dapat dimuat" : `${unpaidDebts} catatan belum lunas`}</small>
                 </span>
                 <IconArrowRight className="metric-arrow" size={15} />
               </button>
@@ -279,7 +293,7 @@ export default function DashboardHome({ onNavigate }: { onNavigate: (key: Module
             </div>
           </div>
         </>
-      )}
+      ) : null}
     </div>
   );
 }

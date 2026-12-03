@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { IconCustomer, IconEdit, IconPlus, IconSearch, IconX } from "../icons";
 import { customersApi, type Customer, type CustomerInput } from "../customers";
 import { formatRupiah } from "../products";
-import { Modal, digitsOnly, useToast } from "../ui";
+import { ConfirmDialog, ErrorState, Modal, digitsOnly, useToast } from "../ui";
+import { humanError } from "../errors";
 
 type FormState = {
   name: string;
@@ -19,6 +20,9 @@ export default function CustomersPage() {
   const [rows, setRows] = useState<Customer[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [deactivating, setDeactivating] = useState<Customer | null>(null);
+  const [deactivateBusy, setDeactivateBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -26,10 +30,14 @@ export default function CustomersPage() {
 
   const load = useCallback(() => {
     setLoading(true);
+    setLoadError(null);
     customersApi
       .list(search)
       .then(setRows)
-      .catch((err) => toast("error", String(err)))
+      .catch((err) => {
+        const message = humanError(err);
+        setLoadError(message);
+      })
       .finally(() => setLoading(false));
   }, [search, toast]);
 
@@ -78,20 +86,24 @@ export default function CustomersPage() {
       setOpen(false);
       load();
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
     } finally {
       setSaving(false);
     }
   };
 
-  const deactivate = async (customer: Customer) => {
-    if (!window.confirm(`Nonaktifkan pelanggan "${customer.name}"?`)) return;
+  const deactivate = async () => {
+    if (!deactivating) return;
+    setDeactivateBusy(true);
     try {
-      await customersApi.deactivate(customer.id);
-      toast("success", "Pelanggan dinonaktifkan.");
+      await customersApi.deactivate(deactivating.id);
+      toast("success", `Pelanggan "${deactivating.name}" dinonaktifkan.`);
+      setDeactivating(null);
       load();
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
+    } finally {
+      setDeactivateBusy(false);
     }
   };
 
@@ -114,17 +126,20 @@ export default function CustomersPage() {
           <IconSearch size={15} />
           <input
             className="input"
+            aria-label="Cari nama atau telepon pelanggan"
             placeholder="Cari nama atau telepon..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
-        <span className="small muted" style={{ marginLeft: "auto" }}>{rows.length} pelanggan</span>
+        <span className="small muted" style={{ marginLeft: "auto" }}>{loadError ? "—" : `${rows.length} pelanggan`}</span>
       </div>
 
       <section className="card">
         {loading ? (
           <div className="loading-row"><span className="spinner" /> Memuat pelanggan...</div>
+        ) : loadError ? (
+          <ErrorState title="Pelanggan gagal dimuat" description={loadError} onRetry={load} />
         ) : rows.length === 0 ? (
           <div className="empty-state">
             <div className="empty-icon"><IconCustomer size={30} /></div>
@@ -180,7 +195,7 @@ export default function CustomersPage() {
                           <IconEdit size={14} />
                         </button>
                         {customer.active ? (
-                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => deactivate(customer)} title="Nonaktifkan" aria-label="Nonaktifkan" style={{ color: "var(--red)" }}>
+                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setDeactivating(customer)} title="Nonaktifkan" aria-label="Nonaktifkan" style={{ color: "var(--red)" }}>
                             <IconX size={14} />
                           </button>
                         ) : null}
@@ -243,6 +258,18 @@ export default function CustomersPage() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={deactivating !== null}
+        title="Nonaktifkan pelanggan?"
+        description={deactivating ? `"${deactivating.name}" tidak akan muncul di kasir, tetapi riwayat transaksinya tetap tersimpan.` : ""}
+        confirmLabel="Nonaktifkan"
+        busy={deactivateBusy}
+        onConfirm={deactivate}
+        onClose={() => {
+          if (!deactivateBusy) setDeactivating(null);
+        }}
+      />
     </div>
   );
 }

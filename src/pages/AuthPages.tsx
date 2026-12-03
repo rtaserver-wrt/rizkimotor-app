@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { authApi, type AuthUser } from "../auth";
-import { IconCheck } from "../icons";
+import { humanError } from "../errors";
 
 type Props = { onDone: (user: AuthUser) => void };
 
@@ -16,39 +16,15 @@ function AuthCard({
   return (
     <main className="auth-screen">
       <div className="auth-shell">
-        <aside className="auth-brand">
-          <div className="auth-brand-head">
+        <section className="auth-card">
+          <div className="auth-card-brand">
             <div className="brand-mark" aria-hidden="true">RM</div>
             <div>
               <strong>RIZKI MOTOR</strong>
               <span>Point of Sale · Bengkel</span>
             </div>
           </div>
-
-          <div className="auth-brand-body">
-            <p className="auth-kicker">Jualan, stok, dan pelanggan</p>
-            <h2>Suku cadang rapi,<br />kasir lebih cepat.</h2>
-            <p>
-              Satu tempat untuk mencatat penjualan, memantau stok, dan mencetak struk
-              — tetap berjalan tanpa koneksi internet.
-            </p>
-          </div>
-
-          <ul className="auth-points">
-            <li><IconCheck size={13} /> Stok &amp; harga reseller</li>
-            <li><IconCheck size={13} /> Struk printer thermal</li>
-            <li><IconCheck size={13} /> Data tersimpan di perangkat</li>
-          </ul>
-
-          <div className="auth-brand-foot">
-            <span className="auth-status-dot" aria-hidden="true" />
-            Siap melayani pelanggan
-          </div>
-        </aside>
-
-        <section className="auth-card">
           <div className="auth-card-head">
-            <p className="auth-card-kicker">Rizki Motor</p>
             <h1>{title}</h1>
             <p>{subtitle}</p>
           </div>
@@ -78,7 +54,7 @@ export function SetupPage({ onDone }: Props) {
     try {
       onDone(await authApi.setupOwner(name, username, password));
     } catch (err) {
-      setError(String(err));
+      setError(humanError(err));
     } finally {
       setBusy(false);
     }
@@ -130,7 +106,7 @@ export function LoginPage({ onDone }: Props) {
     try {
       onDone(await authApi.login(username, password));
     } catch (err) {
-      setError(String(err));
+      setError(humanError(err));
       setPassword("");
     } finally {
       setBusy(false);

@@ -18,7 +18,8 @@ import {
   type Product,
   type ProductInput,
 } from "../products";
-import { Modal, digitsOnly, useToast } from "../ui";
+import { ConfirmDialog, ErrorState, Modal, digitsOnly, useToast } from "../ui";
+import { humanError } from "../errors";
 import { printBarcodeLabels } from "../print";
 
 type FormState = {
@@ -91,6 +92,9 @@ export default function ProductsPage() {
   const [categoryFilter, setCategoryFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "aman" | "menipis" | "habis">("all");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Product | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -104,12 +108,16 @@ export default function ProductsPage() {
 
   const load = useCallback(() => {
     setLoading(true);
+    setLoadError(null);
     Promise.all([productsApi.listProducts(""), productsApi.listCategories()])
       .then(([productRows, categoryRows]) => {
         setRows(productRows);
         setCategories(categoryRows);
       })
-      .catch((err) => toast("error", String(err)))
+      .catch((err) => {
+        const message = humanError(err);
+        setLoadError(message);
+      })
       .finally(() => setLoading(false));
   }, [toast]);
 
@@ -201,20 +209,24 @@ export default function ProductsPage() {
       setFormOpen(false);
       load();
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
     } finally {
       setSaving(false);
     }
   };
 
-  const remove = async (product: Product) => {
-    if (!window.confirm(`Hapus produk "${product.name}"? Tindakan ini tidak dapat dibatalkan.`)) return;
+  const remove = async () => {
+    if (!deleting) return;
+    setDeleteBusy(true);
     try {
-      await productsApi.deleteProduct(product.id);
-      toast("success", "Produk dihapus.");
+      await productsApi.deleteProduct(deleting.id);
+      toast("success", `Produk "${deleting.name}" dihapus.`);
+      setDeleting(null);
       load();
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -224,7 +236,7 @@ export default function ProductsPage() {
       const image = await readImage(file);
       setForm((current) => ({ ...current, image }));
     } catch (err) {
-      toast("error", err instanceof Error ? err.message : String(err));
+      toast("error", humanError(err));
     }
   };
 
@@ -248,7 +260,7 @@ export default function ProductsPage() {
       setStockProduct(null);
       load();
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
     } finally {
       setStockSaving(false);
     }
@@ -285,7 +297,8 @@ export default function ProductsPage() {
           <IconSearch size={15} />
           <input
             className="input"
-            placeholder="Cari nama atau kode produk..."
+            aria-label="Cari nama atau kode produk"
+ placeholder="Cari nama atau kode produk..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
@@ -317,13 +330,15 @@ export default function ProductsPage() {
             </button>
           ))}
         </div>
-        <span className="toolbar-count">{filtered.length} produk</span>
+        <span className="toolbar-count">{loadError ? "—" : `${filtered.length} produk`}</span>
       </div>
 
       <section className="card">
         {loading ? (
           <div className="loading-row"><span className="spinner" /> Memuat produk...</div>
-        ) : filtered.length === 0 ? (
+        ) : loadError ? (
+ <ErrorState title="Produk gagal dimuat" description={loadError} onRetry={load} />
+ ) : filtered.length === 0 ? (
           <div className="empty-state">
             <div className="empty-icon"><IconPackage size={30} /></div>
             <p className="empty-title">{rows.length === 0 ? "Belum ada produk" : "Produk tidak ditemukan"}</p>
@@ -394,7 +409,7 @@ export default function ProductsPage() {
                           <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openEdit(product)} title="Edit" aria-label="Edit">
                             <IconEdit size={14} />
                           </button>
-                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => remove(product)} title="Hapus" aria-label="Hapus" style={{ color: "var(--red)" }}>
+                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setDeleting(product)} title="Hapus" aria-label="Hapus" style={{ color: "var(--red)" }}>
                             <IconTrash size={14} />
                           </button>
                         </div>
@@ -427,9 +442,7 @@ export default function ProductsPage() {
                 autoFocus
               />
               <span className="field-help">
-                {editing
-                  ? "Kosongkan untuk tetap memakai kode saat ini."
-                  : "Biarkan kosong agar kode dibuat otomatis dengan awalan RM-."}
+ <span className="field-help">Jumlah yang masuk atau keluar dari gudang.</span>
               </span>
             </label>
             <label className="field">
@@ -606,9 +619,7 @@ export default function ProductsPage() {
               autoFocus
             />
             <span className="field-help">
-              {editing
-                ? "Kosongkan untuk tetap memakai kode saat ini."
-                : "Biarkan kosong agar kode dibuat otomatis dengan awalan RM-."}
+          <span className="field-help">Jumlah yang masuk atau keluar dari gudang.</span>
             </span>
           </label>
           <label className="field">
@@ -638,6 +649,18 @@ export default function ProductsPage() {
           </div>
         </div>
       </Modal>
+
+ <ConfirmDialog
+ open={deleting !== null}
+ title="Hapus produk?"
+ description={deleting ? `"${deleting.name}" akan dihapus permanen. Riwayat penjualan yang memakai produk ini tetap tersimpan.` : ""}
+ confirmLabel="Hapus produk"
+ busy={deleteBusy}
+ onConfirm={remove}
+ onClose={() => {
+ if (!deleteBusy) setDeleting(null);
+ }}
+ />
     </div>
   );
 }

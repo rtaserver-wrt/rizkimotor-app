@@ -3,6 +3,13 @@ use crate::settings::Settings;
 const ESC: u8 = 0x1b;
 const GS: u8 = 0x1d;
 
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrinterInfo {
+    pub name: String,
+    pub is_default: bool,
+}
+
 pub struct ReceiptItem {
     pub name: String,
     pub qty: i64,
@@ -174,7 +181,7 @@ pub fn sample_receipt(settings: &Settings) -> Receipt {
     }
 }
 
-pub fn list_printers() -> Result<Vec<String>, String> {
+pub fn list_printers() -> Result<Vec<PrinterInfo>, String> {
     #[cfg(windows)]
     {
         windows_printers()
@@ -235,48 +242,108 @@ fn print_network(ip: &str, port: u16, bytes: &[u8]) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn windows_printers() -> Result<Vec<String>, String> {
+fn windows_printers() -> Result<Vec<PrinterInfo>, String> {
     use windows::core::PCWSTR;
     use windows::Win32::Graphics::Printing::{
         EnumPrintersW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_INFO_4W,
     };
 
-    let flags = PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS;
+    // Panggilan pertama hanya untuk mengetahui ukuran buffer yang dibutuhkan.
+    // PRINTER_ENUM_LOCAL juga mencakup printer yang ditambahkan lewat "Add Printer".
     let mut needed = 0u32;
     let mut returned = 0u32;
-    // Panggilan pertama hanya untuk mengetahui ukuran buffer yang dibutuhkan.
-    let _ = unsafe {
-        EnumPrintersW(flags, PCWSTR::null(), 4, None, &mut needed, &mut returned)
-    };
-    if needed == 0 {
-        return Ok(Vec::new());
-    }
-    let mut buffer = vec![0u8; needed as usize];
-    unsafe {
+    let first = unsafe {
         EnumPrintersW(
-            flags,
+            PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS,
             PCWSTR::null(),
             4,
-            Some(&mut buffer),
+            None,
             &mut needed,
             &mut returned,
         )
-        .map_err(|e| format!("Gagal membaca daftar printer: {}", e.message()))?;
+    };
+    if needed == 0 {
+        if let Err(error) = first {
+            return Err(printer_detection_error(&error));
+        }
+        return Ok(Vec::new());
     }
 
-    let mut names = Vec::new();
+    // Gunakan Vec<usize> agar buffer selaras untuk struct PRINTER_INFO_4W.
+    let mut buffer = vec![0usize; (needed as usize).div_ceil(std::mem::size_of::<usize>())];
+    {
+        let bytes = unsafe {
+            std::slice::from_raw_parts_mut(buffer.as_mut_ptr() as *mut u8, needed as usize)
+        };
+        unsafe {
+            EnumPrintersW(
+                PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS,
+                PCWSTR::null(),
+                4,
+                Some(bytes),
+                &mut needed,
+                &mut returned,
+            )
+            .map_err(|e| printer_detection_error(&e))?;
+        }
+    }
+
+    let mut names: Vec<String> = Vec::new();
     let ptr = buffer.as_ptr() as *const PRINTER_INFO_4W;
-    for i in 0..returned as usize {
+    let capacity = (needed as usize) / std::mem::size_of::<PRINTER_INFO_4W>();
+    for i in 0..(returned as usize).min(capacity) {
         let info = unsafe { &*ptr.add(i) };
         if let Ok(name) = unsafe { info.pPrinterName.to_string() } {
-            if !name.trim().is_empty() {
+            let name = name.trim().to_string();
+            if !name.is_empty() {
                 names.push(name);
             }
         }
     }
-    names.sort();
+    names.sort_by_key(|name| name.to_lowercase());
     names.dedup();
-    Ok(names)
+
+    let default = windows_default_printer();
+    Ok(names
+        .into_iter()
+        .map(|name| PrinterInfo {
+            is_default: default.as_deref() == Some(name.as_str()),
+            name,
+        })
+        .collect())
+}
+
+#[cfg(windows)]
+fn printer_detection_error(error: &windows::core::Error) -> String {
+    let message = error.message();
+    if message.to_lowercase().contains("rpc") {
+        return "Layanan Print Spooler Windows tidak berjalan. Nyalakan layanan Print Spooler, lalu coba lagi.".into();
+    }
+    format!(
+        "Gagal mendeteksi printer: {message}. Pastikan layanan Print Spooler Windows berjalan dan printer sudah terpasang."
+    )
+}
+
+/// Nama printer default Windows, dipakai untuk menandai pilihan di Pengaturan.
+#[cfg(windows)]
+fn windows_default_printer() -> Option<String> {
+    use windows::core::PWSTR;
+    use windows::Win32::Graphics::Printing::GetDefaultPrinterW;
+
+    let mut size = 0u32;
+    // Panggilan pertama untuk mendapatkan panjang nama (ERROR_INSUFFICIENT_BUFFER).
+    let _ = unsafe { GetDefaultPrinterW(None, &mut size) };
+    if size == 0 {
+        return None;
+    }
+    let mut buffer = vec![0u16; size as usize];
+    let ok = unsafe { GetDefaultPrinterW(Some(PWSTR::from_raw(buffer.as_mut_ptr())), &mut size) };
+    if !ok.as_bool() {
+        return None;
+    }
+    let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+    let name = String::from_utf16_lossy(&buffer[..end]).trim().to_string();
+    if name.is_empty() { None } else { Some(name) }
 }
 
 #[cfg(windows)]

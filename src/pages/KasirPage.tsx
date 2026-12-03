@@ -24,7 +24,8 @@ import {
   type PaymentMethod,
   type Sale,
 } from "../sales";
-import { Modal, digitsOnly, useToast } from "../ui";
+import { ErrorState, Modal, digitsOnly, useToast } from "../ui";
+import { humanError } from "../errors";
 import { ReceiptView } from "../Receipt";
 import { settingsApi, type Settings } from "../settings";
 
@@ -56,13 +57,19 @@ export default function KasirPage() {
   const [receipt, setReceipt] = useState<Sale | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const loadProducts = useCallback(() => {
+    setLoading(true);
+    setLoadError(null);
     salesApi
       .listCashierProducts("")
       .then((rows) => setProducts(rows))
-      .catch((err) => toast("error", String(err)))
+      .catch((err) => {
+        const message = humanError(err);
+        setLoadError(message);
+      })
       .finally(() => setLoading(false));
   }, [toast]);
 
@@ -237,10 +244,12 @@ export default function KasirPage() {
       loadProducts();
       toast("success", `Transaksi ${sale.invoice} tersimpan.`);
       if (settings?.autoPrint) {
-        salesApi.printReceipt(sale.id).catch(() => undefined);
+        salesApi.printReceipt(sale.id).catch((err) => {
+          toast("error", `Transaksi tersimpan, tetapi struk gagal dicetak. ${humanError(err)}`);
+        });
       }
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
     } finally {
       setSubmitting(false);
     }
@@ -251,7 +260,7 @@ export default function KasirPage() {
       await salesApi.printReceipt(sale.id);
       toast("success", "Struk dikirim ke printer.");
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
     }
   }
 
@@ -264,6 +273,7 @@ export default function KasirPage() {
             <input
               ref={searchRef}
               className="input"
+              aria-label="Cari nama atau SKU produk"
               placeholder="Cari nama / SKU produk... (tekan / atau F2)"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -298,6 +308,8 @@ export default function KasirPage() {
         <div className="product-grid-wrap">
           {loading ? (
             <div className="loading-row"><span className="spinner" /> Memuat produk...</div>
+          ) : loadError ? (
+            <ErrorState title="Produk gagal dimuat" description={loadError} onRetry={loadProducts} />
           ) : filtered.length === 0 ? (
             <div className="pos-empty">Produk tidak ditemukan.</div>
           ) : (
@@ -592,7 +604,7 @@ function PaymentModal({
           })}
         </div>
 
-        <div className="field">
+        <label className="field">
           <span>{isDebt ? "Uang muka (DP, boleh 0)" : "Uang dibayar"}</span>
           <input
             ref={inputRef}
@@ -605,7 +617,7 @@ function PaymentModal({
               if (event.key === "Enter") submit();
             }}
           />
-        </div>
+        </label>
 
         {!isDebt ? (
           <>
@@ -658,6 +670,7 @@ function PaymentModal({
                 <IconSearch size={14} />
                 <input
                   className="input"
+                  aria-label="Cari pelanggan berdasarkan nama atau nomor telepon"
                   placeholder="Cari nama atau nomor telepon..."
                   value={customerSearch}
                   onChange={(event) => setCustomerSearch(event.target.value)}

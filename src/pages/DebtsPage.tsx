@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { DEBT_STATUS_LABEL, debtsApi, type Debt, type DebtStatus, type DebtSummary } from "../debts";
 import { IconBanknote, IconSearch, IconWallet } from "../icons";
 import { formatRupiah } from "../products";
-import { formatDate, digitsOnly, useToast } from "../ui";
+import { ErrorState, formatDate, digitsOnly, useToast } from "../ui";
 import { Modal } from "../ui";
+import { humanError } from "../errors";
 
 export default function DebtsPage() {
   const toast = useToast();
@@ -12,6 +13,7 @@ export default function DebtsPage() {
   const [status, setStatus] = useState<DebtStatus | "ALL">("ALL");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [detail, setDetail] = useState<Debt | null>(null);
   const [paying, setPaying] = useState<Debt | null>(null);
   const [amount, setAmount] = useState("");
@@ -19,6 +21,7 @@ export default function DebtsPage() {
 
   const load = useCallback(() => {
     setLoading(true);
+    setLoadError(null);
     Promise.all([
       debtsApi.list(status === "ALL" ? null : status, search),
       debtsApi.summary(),
@@ -27,7 +30,10 @@ export default function DebtsPage() {
         setRows(debtRows);
         setSummary(debtSummary);
       })
-      .catch((err) => toast("error", String(err)))
+      .catch((err) => {
+        const message = humanError(err);
+        setLoadError(message);
+      })
       .finally(() => setLoading(false));
   }, [status, search, toast]);
 
@@ -56,13 +62,13 @@ export default function DebtsPage() {
       setAmount("");
       load();
     } catch (err) {
-      toast("error", String(err));
+      toast("error", humanError(err));
     } finally {
       setSaving(false);
     }
   };
 
-  const outstanding = summary?.outstanding ?? 0;
+  const outstanding = summary?.outstanding;
 
   return (
     <div className="page">
@@ -78,28 +84,28 @@ export default function DebtsPage() {
           <div className="stat-icon amber"><IconWallet size={18} /></div>
           <div>
             <p className="stat-label">Total Piutang</p>
-            <p className="stat-value">{formatRupiah(outstanding)}</p>
+            <p className="stat-value">{outstanding === undefined ? "—" : formatRupiah(outstanding)}</p>
           </div>
         </div>
         <div className="card stat-card">
           <div className="stat-icon brand"><IconBanknote size={18} /></div>
           <div>
             <p className="stat-label">Belum Bayar</p>
-            <p className="stat-value">{summary?.unpaidCount ?? 0}</p>
+            <p className="stat-value">{summary?.unpaidCount ?? "—"}</p>
           </div>
         </div>
         <div className="card stat-card">
           <div className="stat-icon blue"><IconBanknote size={18} /></div>
           <div>
             <p className="stat-label">Dibayar Sebagian</p>
-            <p className="stat-value">{summary?.partialCount ?? 0}</p>
+            <p className="stat-value">{summary?.partialCount ?? "—"}</p>
           </div>
         </div>
         <div className="card stat-card">
           <div className="stat-icon green"><IconBanknote size={18} /></div>
           <div>
             <p className="stat-label">Lunas</p>
-            <p className="stat-value">{summary?.paidCount ?? 0}</p>
+            <p className="stat-value">{summary?.paidCount ?? "—"}</p>
           </div>
         </div>
       </div>
@@ -109,6 +115,7 @@ export default function DebtsPage() {
           <IconSearch size={15} />
           <input
             className="input"
+            aria-label="Cari invoice atau pelanggan"
             placeholder="Cari invoice atau pelanggan..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -131,6 +138,8 @@ export default function DebtsPage() {
       <section className="card">
         {loading ? (
           <div className="loading-row"><span className="spinner" /> Memuat utang...</div>
+        ) : loadError ? (
+          <ErrorState title="Data utang gagal dimuat" description={loadError} onRetry={load} />
         ) : rows.length === 0 ? (
           <div className="empty-state">
             <div className="empty-icon"><IconWallet size={30} /></div>
