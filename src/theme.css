@@ -517,25 +517,12 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   box-shadow: var(--shadow-sm);
 }
 .metric-tile:hover { border-color: var(--primary-border); background: var(--surface-low); box-shadow: var(--shadow-md); }
-.metric-icon {
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  background: var(--surface-high);
-  color: var(--text-secondary);
-  border: 1px solid var(--outline-variant);
-}
-.metric-tile:hover .metric-icon { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-border); }
 .metric-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .metric-copy > span { font-size: 0.75rem; color: var(--text-tertiary); }
 .metric-copy strong { font-family: var(--font-display); font-size: 1.28rem; line-height: 1.2; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
 .metric-copy small { font-size: 0.75rem; color: var(--text-tertiary); }
 .metric-arrow { color: var(--text-tertiary); flex-shrink: 0; opacity: 0.6; }
 .metric-tile:hover .metric-arrow { color: var(--primary); opacity: 1; transform: translateX(2px); }
-.debt-tile .metric-icon { background: var(--amber-soft); color: var(--amber); border-color: var(--amber-border); }
 
 .dashboard-columns {
   display: grid;

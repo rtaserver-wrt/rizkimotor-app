@@ -7,11 +7,9 @@ import { ErrorState, formatDateTime } from "../ui";
 import { humanError } from "../errors";
 import {
   IconArrowRight,
-  IconClock,
   IconPackage,
   IconReceipt,
   IconTrend,
-  IconWallet,
 } from "../icons";
 
 const dayParts = (value: string) => {
@@ -143,7 +141,6 @@ export default function DashboardHome({ onNavigate }: { onNavigate: (key: Module
 
             <div className="metric-stack">
               <button type="button" className="metric-tile" onClick={() => onNavigate("transaksi")}>
-                <span className="metric-icon"><IconClock size={17} /></span>
                 <span className="metric-copy">
                   <span>Transaksi hari ini</span>
                   <strong>{stats.todayCount}</strong>
@@ -153,7 +150,6 @@ export default function DashboardHome({ onNavigate }: { onNavigate: (key: Module
               </button>
 
               <button type="button" className="metric-tile" onClick={() => onNavigate("produk")}>
-                <span className="metric-icon"><IconPackage size={17} /></span>
                 <span className="metric-copy">
                   <span>Produk aktif</span>
                   <strong>{stats.productCount}</strong>
@@ -162,8 +158,7 @@ export default function DashboardHome({ onNavigate }: { onNavigate: (key: Module
                 <IconArrowRight className="metric-arrow" size={15} />
               </button>
 
-              <button type="button" className="metric-tile debt-tile" onClick={() => onNavigate("utang")}>
-                <span className="metric-icon"><IconWallet size={17} /></span>
+              <button type="button" className="metric-tile" onClick={() => onNavigate("utang")}>
                 <span className="metric-copy">
                   <span>Utang berjalan</span>
                   <strong>{debtsError ? "—" : formatRupiah(debts?.outstanding ?? 0)}</strong>
