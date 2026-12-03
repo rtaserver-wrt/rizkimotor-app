@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { modulesFor, ROLE_LABEL, type AuthUser, type ModuleKey } from "../auth";
-import { ICONS, IconLogout, IconMenu, IconWrench, IconX } from "../icons";
+import { ICONS, IconLogout, IconMenu, IconX } from "../icons";
+import logo from "../assets/logo.png";
 import { ThemeToggle } from "../ui";
 import DashboardHome from "./DashboardHome";
 import KasirPage from "./KasirPage";
@@ -12,8 +13,13 @@ import CustomersPage from "./CustomersPage";
 import DebtsPage from "./DebtsPage";
 import UsersPage from "./UsersPage";
 import SettingsPage from "./SettingsPage";
+import ProfileDialog from "./ProfileDialog";
 
-type Props = { user: AuthUser; onLogout: () => void };
+type Props = {
+  user: AuthUser;
+  onLogout: () => void;
+  onUserChange: (user: AuthUser) => void;
+};
 
 const NAV_GROUP: Record<ModuleKey, string> = {
   dashboard: "Utama",
@@ -30,10 +36,11 @@ const NAV_GROUP: Record<ModuleKey, string> = {
 
 const NAV_GROUP_ORDER = ["Utama", "Penjualan", "Katalog", "Sistem"];
 
-export default function Dashboard({ user, onLogout }: Props) {
+export default function Dashboard({ user, onLogout, onUserChange }: Props) {
   const modules = modulesFor(user.role);
   const [active, setActive] = useState<ModuleKey>(modules[0].key);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
  
   useEffect(() => {
     if (!modules.some((module) => module.key === active)) {
@@ -99,9 +106,7 @@ export default function Dashboard({ user, onLogout }: Props) {
       ) : null}
       <aside className={`sidebar ${menuOpen ? "open" : ""}`} aria-label="Menu utama">
         <div className="sidebar-head">
-          <div className="brand-mark" aria-hidden="true">
-            <IconWrench size={17} />
-          </div>
+          <img className="brand-logo" src={logo} alt="Rizki Motor" />
           <div className="brand-text">
             <strong>RIZKI MOTOR</strong>
             <span>POS &amp; Stok Bengkel</span>
@@ -142,11 +147,20 @@ export default function Dashboard({ user, onLogout }: Props) {
         <div className="sidebar-foot">
           <ThemeToggle />
           <div className="sidebar-user">
-            <div className="avatar">{initials || "RM"}</div>
-            <div className="sidebar-user-info">
-              <strong>{user.name}</strong>
-              <span>{ROLE_LABEL[user.role]} · @{user.username}</span>
-            </div>
+            <button
+              type="button"
+              className="sidebar-user-btn"
+              onClick={() => setProfileOpen(true)}
+              aria-label="Buka profil saya"
+            >
+              <span className="avatar">
+                {user.avatar ? <img src={user.avatar} alt="" /> : initials || "RM"}
+              </span>
+              <span className="sidebar-user-info">
+                <strong>{user.name}</strong>
+                <span>{ROLE_LABEL[user.role]} · @{user.username}</span>
+              </span>
+            </button>
             <button type="button" className="logout-btn" onClick={onLogout} title="Keluar" aria-label="Keluar">
               <IconLogout size={15} />
             </button>
@@ -159,15 +173,23 @@ export default function Dashboard({ user, onLogout }: Props) {
           <button type="button" className="btn btn-ghost btn-icon" onClick={() => setMenuOpen(true)} aria-label="Buka menu">
             <IconMenu size={18} />
           </button>
-          <div className="brand-mark brand-mark-sm" aria-hidden="true"><IconWrench size={14} /></div>
+          <img className="brand-logo brand-logo-sm" src={logo} alt="" />
           <div className="mobile-brand">
             <strong>RIZKI MOTOR</strong>
             <span>{activeLabel}</span>
           </div>
-          <div className="avatar avatar-sm" aria-hidden="true">{initials || "RM"}</div>
+          <div className="avatar avatar-sm" aria-hidden="true">
+          {user.avatar ? <img src={user.avatar} alt="" /> : initials || "RM"}
+        </div>
         </div>
         <main className="page-scroll" id="konten-utama">{page}</main>
       </div>
+      <ProfileDialog
+        open={profileOpen}
+        user={user}
+        onClose={() => setProfileOpen(false)}
+        onSaved={onUserChange}
+      />
     </div>
   );
 }

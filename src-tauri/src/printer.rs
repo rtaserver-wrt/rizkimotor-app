@@ -18,6 +18,8 @@ pub struct ReceiptItem {
 }
 
 pub struct Receipt {
+    /// Cetak logo toko di atas nama toko.
+    pub logo: bool,
     pub store_name: String,
     pub store_address: String,
     pub store_phone: String,
@@ -89,6 +91,33 @@ fn push_line(out: &mut Vec<u8>, text: &str) {
     out.push(b'\n');
 }
 
+/// Raster logo toko 384x216 piksel, 1 bit per piksel (1 = titik hitam).
+const LOGO_WIDTH: usize = 384;
+const LOGO_HEIGHT: usize = 216;
+static LOGO_RASTER: &[u8] = include_bytes!("../assets/receipt-logo.bin");
+
+/// Menambahkan logo sebagai perintah raster ESC/POS (GS v 0). Logo dicetak
+/// selebar 384 titik (48 mm) dan dipusatkan pada kertas 80 mm agar tidak
+/// memenuhi seluruh struk.
+fn push_logo(out: &mut Vec<u8>, printable_width: usize) {
+    let target_width = LOGO_WIDTH;
+    let target_height = LOGO_HEIGHT;
+    let row_bytes = target_width / 8;
+    let paper_bytes = (printable_width / 8).max(row_bytes);
+    let left_bytes = (paper_bytes - row_bytes) / 2;
+    out.extend_from_slice(&[GS, b'v', b'0', 0]);
+    out.extend_from_slice(&[(paper_bytes & 0xff) as u8, (paper_bytes >> 8) as u8]);
+    out.extend_from_slice(&[(target_height & 0xff) as u8, (target_height >> 8) as u8]);
+    let source_row_bytes = LOGO_WIDTH / 8;
+    for y in 0..target_height {
+        let source_y = (y * LOGO_HEIGHT) / target_height;
+        let row = &LOGO_RASTER[source_y * source_row_bytes..(source_y + 1) * source_row_bytes];
+        out.extend(std::iter::repeat_n(0u8, left_bytes));
+        out.extend_from_slice(row);
+        out.extend(std::iter::repeat_n(0u8, paper_bytes - left_bytes - row_bytes));
+    }
+}
+
 /// Menyusun struk ESC/POS siap kirim ke printer thermal.
 pub fn render(receipt: &Receipt) -> Vec<u8> {
     let w = receipt.width.max(24);
@@ -97,6 +126,11 @@ pub fn render(receipt: &Receipt) -> Vec<u8> {
     // Inisialisasi printer (ESC @) dan pusatkan teks.
     out.extend_from_slice(&[ESC, b'@']);
     out.extend_from_slice(&[ESC, b'a', 1]);
+    if receipt.logo {
+        // Logo toko sebagai bitmap 1-bit, diskalakan ke lebar kertas.
+        push_logo(&mut out, if w >= 48 { 576 } else { 384 });
+        push_line(&mut out, "");
+    }
     // Teks ganda lebar & tinggi (ESC ! 0x30) untuk nama toko.
     out.extend_from_slice(&[ESC, b'!', 0x30]);
     push_line(&mut out, &clip(receipt.store_name.trim(), w / 2));
@@ -158,6 +192,7 @@ pub fn render(receipt: &Receipt) -> Vec<u8> {
 
 pub fn sample_receipt(settings: &Settings) -> Receipt {
     Receipt {
+        logo: settings.receipt_logo,
         store_name: settings.store_name.clone(),
         store_address: settings.store_address.clone(),
         store_phone: settings.store_phone.clone(),
@@ -426,6 +461,7 @@ mod tests {
 
     fn receipt(width: u16) -> Receipt {
         Receipt {
+            logo: false,
             store_name: "Rizki Motor".into(),
             store_address: "Jl. Raya No. 1".into(),
             store_phone: "0812".into(),
@@ -449,6 +485,39 @@ mod tests {
             change: 35_000,
             width: char_width(width),
         }
+    }
+
+    fn has_logo(bytes: &[u8]) -> bool {
+        bytes.windows(4).any(|w| w == [GS, b'v', b'0', 0])
+    }
+
+    #[test]
+    fn logo_follows_the_setting() {
+        let mut r = receipt(58);
+        let plain = render(&r);
+        assert!(!has_logo(&plain));
+        r.logo = true;
+        let with_logo = render(&r);
+        assert!(has_logo(&with_logo));
+        assert!(with_logo.len() > plain.len());
+    }
+
+    #[test]
+    fn logo_is_centered_on_wide_paper() {
+        let mut r = receipt(80);
+        r.logo = true;
+        let bytes = render(&r);
+        let start = bytes
+            .windows(4)
+            .position(|w| w == [GS, b'v', b'0', 0])
+            .unwrap();
+        // Header raster: 72 byte per baris (576 titik) agar tetap di tengah.
+        assert_eq!(&bytes[start + 4..start + 6], &[72, 0]);
+        let data = &bytes[start + 8..start + 8 + 72 * 216];
+        assert!(data.chunks(72).all(|row| row[..12].iter().all(|b| *b == 0)));
+        assert!(data
+            .chunks(72)
+            .any(|row| row[12..60].iter().any(|b| *b != 0)));
     }
 
     /// Mengurai struk menjadi baris teks, dengan melewati perintah ESC/POS.

@@ -27,6 +27,7 @@ pub fn run() {
             auth::update_user,
             auth::set_user_active,
             auth::change_my_password,
+        auth::update_my_avatar,
             products::list_categories,
             products::create_category,
             products::update_category,

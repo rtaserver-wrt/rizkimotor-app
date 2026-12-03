@@ -31,6 +31,8 @@ pub struct Settings {
     /// Lebar kertas dalam milimeter: 58 atau 80.
     pub paper_width: u16,
     pub auto_print: bool,
+    /// Cetak logo toko di bagian atas struk.
+    pub receipt_logo: bool,
 }
 
 impl Default for Settings {
@@ -46,6 +48,7 @@ impl Default for Settings {
             printer_port: 9100,
             paper_width: 58,
             auto_print: true,
+            receipt_logo: true,
         }
     }
 }

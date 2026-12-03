@@ -8,6 +8,8 @@ export type AuthUser = {
   name: string;
   role: Role;
   active: boolean;
+  /** Foto profil sebagai data URL. Kosong berarti memakai inisial. */
+  avatar?: string | null;
 };
 
 export type AuthStatus = {
@@ -86,8 +88,10 @@ export const authApi = {
   status: () => invoke<AuthStatus>("auth_status"),
   setupOwner: (name: string, username: string, password: string) =>
     invoke<AuthUser>("setup_owner", { name, username, password }),
-  login: (username: string, password: string) =>
-    invoke<AuthUser>("login", { username, password }),
+  login: (username: string, password: string, remember: boolean) =>
+    invoke<AuthUser>("login", { username, password, remember }),
+  updateMyAvatar: (avatar: string | null) =>
+    invoke<AuthUser>("update_my_avatar", { avatar }),
   logout: () => invoke<void>("logout"),
   listUsers: () => invoke<AuthUser[]>("list_users"),
   createUser: (input: NewUser) => invoke<AuthUser>("create_user", { input }),

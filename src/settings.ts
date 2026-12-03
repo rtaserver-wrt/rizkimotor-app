@@ -18,6 +18,7 @@ export type Settings = {
   printerPort: number;
   paperWidth: number;
   autoPrint: boolean;
+  receiptLogo: boolean;
 };
 
 export const settingsApi = {

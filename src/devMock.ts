@@ -63,10 +63,10 @@ const debts: any[] = [
 ];
 
 const users: any[] = [
-  { id: 1, username: "rizki", name: "Rizki", role: "owner", active: true },
-  { id: 2, username: "dewi", name: "Dewi Lestari", role: "admin", active: true },
-  { id: 3, username: "andi", name: "Andi Saputra", role: "pegawai", active: true },
-  { id: 4, username: "joko", name: "Joko Widodo", role: "pegawai", active: false },
+  { id: 1, username: "rizki", name: "Rizki", role: "owner", active: true, avatar: null },
+  { id: 2, username: "dewi", name: "Dewi Lestari", role: "admin", active: true, avatar: null },
+  { id: 3, username: "andi", name: "Andi Saputra", role: "pegawai", active: true, avatar: null },
+  { id: 4, username: "joko", name: "Joko Widodo", role: "pegawai", active: false, avatar: null },
 ];
 
 const settings: any = {
@@ -80,6 +80,7 @@ const settings: any = {
   printerPort: 9100,
   paperWidth: 58,
   autoPrint: false,
+ receiptLogo: true,
 };
 
 const stats = {
@@ -123,9 +124,22 @@ let nextId = 100;
 const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => {
   const a = args ?? {};
   switch (cmd) {
-    case "auth_status": return { needsSetup: false, user: users[0] };
-    case "login": return users[0];
-    case "logout": return null;
+    case "auth_status": {
+      const saved = Number(localStorage.getItem("rizkimotor.dev-session") ?? 0);
+      return { needsSetup: false, user: users.find((user) => user.id === saved) ?? users[0] };
+    }
+    case "login":
+      if (a.remember) localStorage.setItem("rizkimotor.dev-session", String(users[0].id));
+      else localStorage.removeItem("rizkimotor.dev-session");
+      return users[0];
+    case "logout":
+      localStorage.removeItem("rizkimotor.dev-session");
+      return null;
+    case "update_my_avatar": {
+      const me = users[0];
+      me.avatar = a.avatar ?? null;
+      return me;
+    }
     case "list_users": return users;
     case "create_user":
       users.push({ id: nextId++, name: a.input.name, username: a.input.username, role: a.input.role, active: true });

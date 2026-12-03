@@ -703,6 +703,7 @@ pub fn dashboard_stats(state: State<AppState>) -> Result<DashboardStats, String>
 
 fn receipt_for(sale: &Sale, profile: &settings::Settings) -> Receipt {
     Receipt {
+        logo: profile.receipt_logo,
         store_name: profile.store_name.clone(),
         store_address: profile.store_address.clone(),
         store_phone: profile.store_phone.clone(),
@@ -769,6 +770,7 @@ mod tests {
             name: "Budi".into(),
             role: Role::Pegawai,
             active: true,
+            avatar: None,
         }
     }
 

@@ -335,8 +335,22 @@ export default function SettingsPage() {
                 onClick={() => update("autoPrint", !form.autoPrint)}
                 aria-pressed={form.autoPrint}
                 aria-label="Cetak struk otomatis"
-              />
+            />
+          </div>
+
+          <div className="switch-row" style={{ maxWidth: 520 }}>
+            <div>
+              <strong style={{ fontSize: "0.78rem", display: "block" }}>Logo di struk</strong>
+              <span className="small muted">Cetak logo Rizki Motor di bagian atas setiap struk.</span>
             </div>
+            <button
+              type="button"
+              className={`switch ${form.receiptLogo ? "on" : ""}`}
+              onClick={() => update("receiptLogo", !form.receiptLogo)}
+              aria-pressed={form.receiptLogo}
+              aria-label="Cetak logo di struk"
+            />
+          </div>
 
             <div className="row">
               <button type="button" className="btn btn-secondary" onClick={testPrint} disabled={busy}>

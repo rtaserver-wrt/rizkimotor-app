@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { authApi, type AuthUser } from "../auth";
 import { humanError } from "../errors";
+import logo from "../assets/logo.png";
 
 type Props = { onDone: (user: AuthUser) => void };
 
@@ -18,7 +19,7 @@ function AuthCard({
       <div className="auth-shell">
         <section className="auth-card">
           <div className="auth-card-brand">
-            <div className="brand-mark" aria-hidden="true">RM</div>
+            <img className="brand-logo" src={logo} alt="" />
             <div>
               <strong>RIZKI MOTOR</strong>
               <span>Point of Sale · Bengkel</span>
@@ -96,6 +97,7 @@ export function SetupPage({ onDone }: Props) {
 export function LoginPage({ onDone }: Props) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -104,7 +106,7 @@ export function LoginPage({ onDone }: Props) {
     setError(null);
     setBusy(true);
     try {
-      onDone(await authApi.login(username, password));
+      onDone(await authApi.login(username, password, remember));
     } catch (err) {
       setError(humanError(err));
       setPassword("");
@@ -123,6 +125,14 @@ export function LoginPage({ onDone }: Props) {
         <label>
           Password
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
+        </label>
+        <label className="auth-check">
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+          />
+          <span>Ingat saya di perangkat ini</span>
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <button type="submit" className="primary" disabled={busy}>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { authApi, type AuthStatus, type AuthUser } from "./auth";
 import { humanError } from "./errors";
+import logo from "./assets/logo.png";
 import { LoginPage, SetupPage } from "./pages/AuthPages";
 import Dashboard from "./pages/Dashboard";
 import "./App.css";
@@ -31,7 +32,7 @@ function App() {
     <div className="auth-shell">
      <section className="auth-card">
       <div className="auth-card-brand">
-       <div className="brand-mark" aria-hidden="true">RM</div>
+       <img className="brand-logo" src={logo} alt="" />
        <div>
         <strong>RIZKI MOTOR</strong>
         <span>Point of Sale · Bengkel</span>
@@ -66,7 +67,13 @@ function App() {
    await authApi.logout();
    setStatus({ needsSetup: false, user: null });
   };
-  return <Dashboard user={status.user} onLogout={logout} />;
+  return (
+   <Dashboard
+    user={status.user}
+    onLogout={logout}
+    onUserChange={(user) => setStatus({ needsSetup: false, user })}
+   />
+  );
  }
 
  const onLoggedIn = (user: AuthUser) => setStatus({ needsSetup: false, user });

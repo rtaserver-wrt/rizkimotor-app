@@ -145,7 +145,9 @@ export default function UsersPage({ currentUserId }: { currentUserId: number }) 
                   <tr key={user.id}>
                     <td>
                       <div className="product-name-cell">
-                        <div className="avatar">{user.name.slice(0, 1).toUpperCase()}</div>
+                        <div className="avatar">
+                  {user.avatar ? <img src={user.avatar} alt="" /> : user.name.slice(0, 1).toUpperCase()}
+                </div>
                         <div>
                           <p className="name">{user.name}</p>
                           {user.id === currentUserId ? <p className="sub">Akun Anda</p> : null}

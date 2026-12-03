@@ -3,9 +3,10 @@ use argon2::{
     Argon2,
 };
 use argon2::password_hash::PasswordHash;
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 
@@ -44,6 +45,8 @@ pub struct AuthUser {
     pub name: String,
     pub role: Role,
     pub active: bool,
+    /// Foto profil sebagai data URL (JPEG/PNG base64). Kosong berarti inisial.
+    pub avatar: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -65,6 +68,8 @@ pub struct NewUser {
 pub struct AppState {
     pub(crate) db: Mutex<Connection>,
     pub(crate) session: Mutex<Option<AuthUser>>,
+    token: Mutex<Option<String>>,
+    token_file: PathBuf,
 }
 
 impl AppState {
@@ -72,17 +77,7 @@ impl AppState {
         let dir = app.path().app_data_dir()?;
         std::fs::create_dir_all(&dir)?;
         let conn = Connection::open(dir.join("rizkimotor.db"))?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS users (
-                id            INTEGER PRIMARY KEY AUTOINCREMENT,
-                username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                name          TEXT NOT NULL,
-                password_hash TEXT NOT NULL,
-                role          TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'pegawai')),
-                active        INTEGER NOT NULL DEFAULT 1,
-                created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-            );",
-        )?;
+        init_schema(&conn)?;
         crate::products::init_schema(&conn)?;
         crate::settings::init_schema(&conn)?;
         crate::customers::init_schema(&conn)?;
@@ -91,8 +86,39 @@ impl AppState {
         Ok(AppState {
             db: Mutex::new(conn),
             session: Mutex::new(None),
+            token: Mutex::new(None),
+            token_file: dir.join("session.token"),
         })
     }
+}
+
+/// Membuat tabel dasar dan menambah kolom baru pada database lama.
+pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            name TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'pegawai')),
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );",
+    )?;
+    let has_avatar = conn
+        .prepare("PRAGMA table_info(users)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .filter_map(Result::ok)
+        .any(|column| column == "avatar");
+    if !has_avatar {
+        conn.execute("ALTER TABLE users ADD COLUMN avatar TEXT", [])?;
+    }
+    Ok(())
 }
 
 fn hash_password(password: &str) -> Result<String, String> {
@@ -137,6 +163,7 @@ fn row_to_user(row: &rusqlite::Row) -> rusqlite::Result<AuthUser> {
         name: row.get(2)?,
         role: Role::from_db(&role).unwrap_or(Role::Pegawai),
         active: row.get::<_, i64>(4)? != 0,
+        avatar: row.get(5)?,
     })
 }
 
@@ -165,6 +192,7 @@ fn insert_user(conn: &Connection, input: &NewUser) -> Result<AuthUser, String> {
         name: input.name.trim().to_string(),
         role: input.role,
         active: true,
+        avatar: None,
     })
 }
 
@@ -194,11 +222,87 @@ pub fn auth_status(state: State<AppState>) -> Result<AuthStatus, String> {
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
         .map_err(|e| e.to_string())?;
-    let user = state.session.lock().map_err(|_| "Sesi tidak tersedia.")?.clone();
+    let mut session = state.session.lock().map_err(|_| "Sesi tidak tersedia.")?;
+    if count > 0 && session.is_none() {
+        if let Some(user) = restore_session(&conn, &state)? {
+            *session = Some(user);
+        }
+    }
     Ok(AuthStatus {
         needs_setup: count == 0,
-        user,
+        user: session.clone(),
     })
+}
+
+/// Token acak 32 byte untuk sesi "ingat saya".
+fn new_token() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Membaca token tersimpan dan memulihkan sesi saat aplikasi dibuka.
+fn restore_session(conn: &Connection, state: &State<AppState>) -> Result<Option<AuthUser>, String> {
+    let token = match std::fs::read_to_string(&state.token_file) {
+        Ok(value) => value.trim().to_string(),
+        Err(_) => return Ok(None),
+    };
+    if token.is_empty() {
+        return Ok(None);
+    }
+    let user = conn
+        .query_row(
+            "SELECT u.id, u.username, u.name, u.role, u.active, u.avatar
+             FROM users u JOIN sessions s ON s.user_id = u.id
+             WHERE s.token = ?1 AND u.active = 1",
+            params![token],
+            row_to_user,
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    match user {
+        Some(user) => {
+            *state.token.lock().map_err(|_| "Sesi tidak tersedia.")? = Some(token);
+            Ok(Some(user))
+        }
+        None => {
+            let _ = std::fs::remove_file(&state.token_file);
+            Ok(None)
+        }
+    }
+}
+
+fn remember_login(state: &State<AppState>, user: &AuthUser) -> Result<(), String> {
+    let token = new_token();
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    conn.execute("DELETE FROM sessions WHERE user_id = ?1", params![user.id])
+        .map_err(|e| e.to_string())?;
+    conn.execute(
+        "INSERT INTO sessions (token, user_id) VALUES (?1, ?2)",
+        params![token, user.id],
+    )
+    .map_err(|e| e.to_string())?;
+    std::fs::write(&state.token_file, &token).map_err(|e| e.to_string())?;
+    *state.token.lock().map_err(|_| "Sesi tidak tersedia.")? = Some(token);
+    Ok(())
+}
+
+fn forget_login(state: &State<AppState>) -> Result<(), String> {
+    let token = state
+        .token
+        .lock()
+        .map_err(|_| "Sesi tidak tersedia.")?
+        .clone();
+    {
+        let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+        if let Some(token) = token {
+            conn.execute("DELETE FROM sessions WHERE token = ?1", params![token])
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    *state.token.lock().map_err(|_| "Sesi tidak tersedia.")? = None;
+    let _ = std::fs::remove_file(&state.token_file);
+    Ok(())
 }
 
 #[tauri::command]
@@ -229,14 +333,19 @@ pub fn setup_owner(
 }
 
 #[tauri::command]
-pub fn login(state: State<AppState>, username: String, password: String) -> Result<AuthUser, String> {
+pub fn login(
+    state: State<AppState>,
+    username: String,
+    password: String,
+    remember: Option<bool>,
+) -> Result<AuthUser, String> {
     let user = {
         let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
         let row = conn
             .query_row(
-                "SELECT id, username, name, role, active, password_hash FROM users WHERE username = ?1",
+                "SELECT id, username, name, role, active, avatar, password_hash FROM users WHERE username = ?1",
                 params![username.trim()],
-                |r| Ok((row_to_user(r)?, r.get::<_, String>(5)?)),
+                |r| Ok((row_to_user(r)?, r.get::<_, String>(6)?)),
             )
             .optional()
             .map_err(|e| e.to_string())?;
@@ -248,12 +357,49 @@ pub fn login(state: State<AppState>, username: String, password: String) -> Resu
     if !user.active {
         return Err("Akun ini nonaktif. Hubungi Owner.".into());
     }
+    if remember.unwrap_or(false) {
+        remember_login(&state, &user)?;
+    } else {
+        forget_login(&state)?;
+    }
+    *state.session.lock().map_err(|_| "Sesi tidak tersedia.")? = Some(user.clone());
+    Ok(user)
+}
+
+/// Menyimpan atau menghapus foto profil pengguna yang sedang login.
+#[tauri::command]
+pub fn update_my_avatar(state: State<AppState>, avatar: Option<String>) -> Result<AuthUser, String> {
+    let me = require_role(&state, &[Role::Owner, Role::Admin, Role::Pegawai])?;
+    let avatar = match avatar {
+        Some(data) => {
+            let data = data.trim().to_string();
+            if !data.starts_with("data:image/") {
+                return Err("Format foto tidak didukung.".into());
+            }
+            if data.len() > 900_000 {
+                return Err("Ukuran foto terlalu besar.".into());
+            }
+            Some(data)
+        }
+        None => None,
+    };
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    conn.execute("UPDATE users SET avatar = ?1 WHERE id = ?2", params![avatar, me.id])
+        .map_err(|e| e.to_string())?;
+    let user = conn
+        .query_row(
+            "SELECT id, username, name, role, active, avatar FROM users WHERE id = ?1",
+            params![me.id],
+            row_to_user,
+        )
+        .map_err(|e| e.to_string())?;
     *state.session.lock().map_err(|_| "Sesi tidak tersedia.")? = Some(user.clone());
     Ok(user)
 }
 
 #[tauri::command]
 pub fn logout(state: State<AppState>) -> Result<(), String> {
+    forget_login(&state)?;
     *state.session.lock().map_err(|_| "Sesi tidak tersedia.")? = None;
     Ok(())
 }
@@ -263,7 +409,9 @@ pub fn list_users(state: State<AppState>) -> Result<Vec<AuthUser>, String> {
     require_owner(&state)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     let mut stmt = conn
-        .prepare("SELECT id, username, name, role, active FROM users ORDER BY role = 'owner' DESC, name")
+        .prepare(
+            "SELECT id, username, name, role, active, avatar FROM users ORDER BY role = 'owner' DESC, name",
+        )
         .map_err(|e| e.to_string())?;
     let users = stmt
         .query_map([], row_to_user)
@@ -361,7 +509,7 @@ fn update_user_row(conn: &Connection, id: i64, input: &UpdateUser) -> Result<Aut
         }
     })?;
     conn.query_row(
-        "SELECT id, username, name, role, active FROM users WHERE id = ?1",
+        "SELECT id, username, name, role, active, avatar FROM users WHERE id = ?1",
         params![id],
         row_to_user,
     )
@@ -413,19 +561,29 @@ mod tests {
 
     fn test_db() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(
-            "CREATE TABLE users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                name TEXT NOT NULL,
-                password_hash TEXT NOT NULL,
-                role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'pegawai')),
-                active INTEGER NOT NULL DEFAULT 1,
-                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-            );",
+        init_schema(&conn).unwrap();
+        conn
+    }
+
+    #[test]
+    fn keeps_avatar_per_user() {
+        let conn = test_db();
+        let user = insert_user(&conn, &new_user("kasir1", Role::Pegawai)).unwrap();
+        assert!(user.avatar.is_none());
+        let photo = "data:image/jpeg;base64,AAAA".to_string();
+        conn.execute(
+            "UPDATE users SET avatar = ?1 WHERE id = ?2",
+            params![photo, user.id],
         )
         .unwrap();
-        conn
+        let stored: Option<String> = conn
+            .query_row(
+                "SELECT avatar FROM users WHERE id = ?1",
+                params![user.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored.as_deref(), Some(photo.as_str()));
     }
 
     fn new_user(username: &str, role: Role) -> NewUser {
