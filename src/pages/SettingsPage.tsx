@@ -280,19 +280,22 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
               <div className="field" style={{ maxWidth: 420 }}>
                 <label className="label" htmlFor="printer-name">Nama printer</label>
                 <div className="field-inline">
-                  <input
+                  <select
                     id="printer-name"
-                    className="input"
+                    className="select"
                     value={form.printerName}
                     onChange={(event) => update("printerName", event.target.value)}
-                    placeholder="mis. EPSON TM-T82"
-                    list="printer-names"
-                  />
-                  <datalist id="printer-names">
+                  >
+                    <option value="">{printers.length > 0 ? "Pilih printer" : "Belum ada printer terdeteksi"}</option>
+                    {form.printerName && !printers.some((printer) => printer.name === form.printerName) ? (
+                      <option value={form.printerName}>{form.printerName} (tidak terdeteksi)</option>
+                    ) : null}
                     {printers.map((printer) => (
-                      <option key={printer.name} value={printer.name} />
+                      <option key={printer.name} value={printer.name}>
+                        {printer.isDefault ? `${printer.name} (default)` : printer.name}
+                      </option>
                     ))}
-                  </datalist>
+                  </select>
                   <button
                     type="button"
                     className="btn btn-secondary"
@@ -304,7 +307,7 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
                     Deteksi
                   </button>
                 </div>
-                <span className="field-help">Tulis nama atau pilih dari printer yang terpasang.</span>
+                <span className="field-help">Pilih dari daftar printer yang terpasang di Windows.</span>
               </div>
 
               <PrinterDetectPanel
