@@ -33,7 +33,7 @@ Aplikasi point of sale (POS) desktop untuk toko sparepart motor, dibangun dengan
 
 ## Menjalankan
 
-Prasyarat: Node.js 20+ , Rust stable (edition 2024, rustc 1.85+), dan WebView2 (Windows 10/11).
+Prasyarat: Node.js 22+, Rust stable (edition 2024, rustc 1.85+), dan WebView2 (Windows 10/11).
 
 ```bash
 npm install
@@ -56,7 +56,7 @@ cargo test --manifest-path src-tauri/Cargo.toml        # unit test backend
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
-CI GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) menjalankan pemeriksaan tipe dan build frontend di Node 20 & 22, serta clippy dan test Rust di Windows.
+CI GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) menjalankan pemeriksaan tipe dan build frontend di Node 22 & 24, serta clippy dan test Rust di Windows.
 
 ## Struktur proyek
 
