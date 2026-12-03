@@ -171,10 +171,10 @@ fn row_to_product(row: &Row) -> rusqlite::Result<Product> {
 }
 
 fn map_db_error(err: rusqlite::Error, duplicate_msg: &str) -> String {
-    if let rusqlite::Error::SqliteFailure(e, _) = &err {
-        if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE {
-            return duplicate_msg.into();
-        }
+    if let rusqlite::Error::SqliteFailure(e, _) = &err
+        && e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+    {
+        return duplicate_msg.into();
     }
     err.to_string()
 }
@@ -186,10 +186,10 @@ fn validate(input: &ProductInput) -> Result<(), String> {
     if input.cost_price < 0 || input.sell_price < 0 {
         return Err("Harga tidak boleh negatif.".into());
     }
-    if let Some(reseller) = input.reseller_price {
-        if reseller < 0 {
-            return Err("Harga reseller tidak boleh negatif.".into());
-        }
+    if let Some(reseller) = input.reseller_price
+        && reseller < 0
+    {
+        return Err("Harga reseller tidak boleh negatif.".into());
     }
     if input.stock < 0 || input.min_stock < 0 {
         return Err("Stok tidak boleh negatif.".into());
@@ -843,7 +843,7 @@ mod tests {
         let dup = insert_category(&conn, "oli", None).err().unwrap();
         assert_eq!(dup, "Kategori sudah ada.");
 
-        let renamed = rename_category(&conn, mesin.id, &"Oli Mesin 4T".to_string(), None).unwrap();
+        let renamed = rename_category(&conn, mesin.id, "Oli Mesin 4T", None).unwrap();
         assert_eq!(renamed.name, "Oli Mesin 4T");
         assert_eq!(renamed.parent_id, None);
     }

@@ -56,7 +56,7 @@ cargo test --manifest-path src-tauri/Cargo.toml        # unit test backend
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
-CI GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) menjalankan pemeriksaan tipe dan build frontend di Node 20 & 22, serta format, clippy, dan test Rust di Windows.
+CI GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) menjalankan pemeriksaan tipe dan build frontend di Node 20 & 22, serta clippy dan test Rust di Windows.
 
 ## Struktur proyek
 

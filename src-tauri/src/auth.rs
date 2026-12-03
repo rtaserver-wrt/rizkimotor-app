@@ -223,10 +223,8 @@ pub fn auth_status(state: State<AppState>) -> Result<AuthStatus, String> {
         .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     let mut session = state.session.lock().map_err(|_| "Sesi tidak tersedia.")?;
-    if count > 0 && session.is_none() {
-        if let Some(user) = restore_session(&conn, &state)? {
-            *session = Some(user);
-        }
+    if count > 0 && session.is_none() && let Some(user) = restore_session(&conn, &state)? {
+        *session = Some(user);
     }
     Ok(AuthStatus {
         needs_setup: count == 0,
@@ -484,10 +482,8 @@ fn update_user_row(conn: &Connection, id: i64, input: &UpdateUser) -> Result<Aut
         return Err("Akun Owner tidak dapat dibuat dari menu ini.".into());
     }
     let replace_password = !input.password.trim().is_empty();
-    if replace_password {
-        if input.password.chars().count() < 6 {
-            return Err("Password minimal 6 karakter.".into());
-        }
+    if replace_password && input.password.chars().count() < 6 {
+        return Err("Password minimal 6 karakter.".into());
     }
     let result = if replace_password {
         let hash = hash_password(&input.password)?;

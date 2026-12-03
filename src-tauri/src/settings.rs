@@ -156,10 +156,12 @@ mod tests {
     #[test]
     fn settings_roundtrip_and_overwrite() {
         let conn = test_db();
-        let mut s = Settings::default();
-        s.store_name = "Rizki Motor Cabang 2".into();
-        s.printer_mode = "network".into();
-        s.printer_ip = "10.0.0.9".into();
+        let s = Settings {
+            store_name: "Rizki Motor Cabang 2".into(),
+            printer_mode: "network".into(),
+            printer_ip: "10.0.0.9".into(),
+            ..Default::default()
+        };
         save(&conn, &s).unwrap();
         let loaded = load(&conn);
         assert_eq!(loaded.store_name, "Rizki Motor Cabang 2");
@@ -170,8 +172,10 @@ mod tests {
 
     #[test]
     fn validates_input() {
-        let mut s = Settings::default();
-        s.printer_name = "Thermal 58".into();
+        let mut s = Settings {
+            printer_name: "Thermal 58".into(),
+            ..Default::default()
+        };
         assert!(validate(&s).is_ok());
         s.store_name = "  ".into();
         assert!(validate(&s).is_err());
