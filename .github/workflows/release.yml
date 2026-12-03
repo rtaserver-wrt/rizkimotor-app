@@ -104,8 +104,7 @@ jobs:
             cp "$APP_TGZ.sig" "release/RizkiMotor_${VERSION}_${ARCH}.app.tar.gz.sig"
           else
             cp src-tauri/target/release/bundle/appimage/*.AppImage "release/RizkiMotor_${VERSION}_${ARCH}.AppImage"
-            cp src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz "release/RizkiMotor_${VERSION}_${ARCH}.AppImage.tar.gz"
-            cp src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz.sig "release/RizkiMotor_${VERSION}_${ARCH}.AppImage.tar.gz.sig"
+            cp src-tauri/target/release/bundle/appimage/*.AppImage.sig "release/RizkiMotor_${VERSION}_${ARCH}.AppImage.sig"
             cp src-tauri/target/release/bundle/deb/*.deb "release/RizkiMotor_${VERSION}_${ARCH}.deb"
             cp src-tauri/target/release/bundle/rpm/*.rpm "release/RizkiMotor_${VERSION}_${ARCH}.rpm"
           fi

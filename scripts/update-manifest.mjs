@@ -35,7 +35,7 @@ const entry = (asset) => ({
 
 const platforms = {};
 const windows = `RizkiMotor_${version}_x64_setup.exe`;
-const linux = `RizkiMotor_${version}_amd64.AppImage.tar.gz`;
+const linux = `RizkiMotor_${version}_amd64.AppImage`;
 const mac = `RizkiMotor_${version}_universal.app.tar.gz`;
 
 platforms["windows-x86_64"] = entry(windows);
