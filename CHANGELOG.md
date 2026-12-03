@@ -5,6 +5,16 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-03
+
+### Diperbaiki
+
+- Fix Logo background tidak transparant
+
+### Ditambahkan
+
+- Generate keypair dengan menjalankan `npm run tauri:key` atau jika menggunakan Bun `bun run tauri:key`
+
 ## [0.2.1] - 2026-12-03
 
 ### Diperbaiki

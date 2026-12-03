@@ -1,9 +1,9 @@
 [package]
 name = "rizkimotor"
-version = "0.2.1"
+version = "0.2.2"
 description = "Rizki Motor desktop app"
 authors = ["Rizki Motor"]
-edition = "2024"
+edition = "2026"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
