@@ -129,14 +129,14 @@ xattr -cr "/Applications/Rizki Motor.app"
 **Linux**:
 
 ```bash
-chmod +x RizkiMotor_0.1.0_amd64.AppImage
-./RizkiMotor_0.1.0_amd64.AppImage
+chmod +x RizkiMotor_*_amd64.AppImage
+./RizkiMotor_*_amd64.AppImage
 
 # Debian/Ubuntu
-sudo apt install ./RizkiMotor_0.1.0_amd64.deb
+sudo apt install ./RizkiMotor_*_amd64.deb
 
 # Fedora/RHEL
-sudo dnf install ./RizkiMotor_0.1.0_amd64.rpm
+sudo dnf install ./RizkiMotor_*_amd64.rpm
 ```
 
 Selalu verifikasi unduhan dengan `SHA256SUMS.txt`:

@@ -5,6 +5,14 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-03
+
+### Diperbaiki
+
+- Ikon aplikasi dan installer disegarkan dari logo Rizki Motor sehingga tidak lagi memakai ikon bawaan Tauri.
+- Ikon NSIS installer dan uninstaller kini memakai `icons/icon.ico` milik aplikasi.
+- Versi dinaikkan agar Windows memperbarui cache ikon dan shortcut setelah pemasangan ulang.
+
 ## [0.1.0] - 2026-12-03
 
 ### Ditambahkan
