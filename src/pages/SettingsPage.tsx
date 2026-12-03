@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { authApi } from "../auth";
-import { IconCheck, IconPrint, IconRefresh, IconSettings } from "../icons";
+import { authApi, type AuthUser } from "../auth";
+import { IconAlert, IconCheck, IconPrint, IconRefresh, IconSettings, IconTrash } from "../icons";
 import { PAPER_LABEL, settingsApi, type PrinterInfo, type Settings } from "../settings";
 import { humanError } from "../errors";
-import { ErrorState, useToast } from "../ui";
+import { reportsApi } from "../reports";
+import { ErrorState, Modal, useToast } from "../ui";
 
 type DetectState =
   | { kind: "idle" }
@@ -91,7 +92,7 @@ function PrinterDetectPanel({
   );
 }
 
-export default function SettingsPage() {
+export default function SettingsPage({ user }: { user: AuthUser }) {
   const toast = useToast();
   const [form, setForm] = useState<Settings | null>(null);
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
@@ -103,6 +104,9 @@ export default function SettingsPage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetText, setResetText] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
 
   async function detectPrinters() {
     setDetecting(true);
@@ -183,6 +187,24 @@ export default function SettingsPage() {
       toast("error", humanError(err));
     } finally {
       setPasswordBusy(false);
+    }
+  }
+
+  async function resetSalesHistory() {
+    if (resetText.trim().toUpperCase() !== "RESET") return;
+    setResetBusy(true);
+    try {
+      const outcome = await reportsApi.resetSalesHistory();
+      toast(
+        "success",
+        `Riwayat direset: ${outcome.sales} transaksi, ${outcome.items} item, ${outcome.debts} catatan utang dihapus.`,
+      );
+      setResetOpen(false);
+      setResetText("");
+    } catch (err) {
+      toast("error", humanError(err));
+    } finally {
+      setResetBusy(false);
     }
   }
 
@@ -385,7 +407,94 @@ export default function SettingsPage() {
             </div>
           </div>
         </section>
+
+        {user.role === "owner" ? (
+          <section className="card card-pad settings-danger">
+            <div className="report-card-head">
+              <div>
+                <h3 className="section-title" style={{ marginBottom: "0.7rem" }}>
+                  <IconTrash size={14} /> Riwayat Penjualan
+                </h3>
+                <p className="card-subtitle">
+                  Hapus seluruh riwayat transaksi untuk memulai pembukuan dari awal.
+                </p>
+              </div>
+              <span className="badge badge-neutral">Khusus Owner</span>
+            </div>
+            <div className="settings-danger-row">
+              <p className="small muted">
+                Reset akan menghapus transaksi, rincian item, dan catatan utang yang sudah lunas.
+                Stok produk, harga, pelanggan, dan pengguna tidak berubah.
+              </p>
+              <button type="button" className="btn btn-danger" onClick={() => setResetOpen(true)}>
+                <IconTrash size={15} /> Reset Riwayat
+              </button>
+            </div>
+          </section>
+        ) : null}
       </div>
+
+      <Modal
+        open={resetOpen}
+        title="Reset Riwayat Penjualan"
+        subtitle="Tindakan ini permanen dan tidak bisa dibatalkan."
+        onClose={() => {
+          if (resetBusy) return;
+          setResetOpen(false);
+          setResetText("");
+        }}
+      >
+        <div className="stack">
+          <div className="reset-warning">
+            <IconAlert size={18} />
+            <div>
+              <strong>Semua transaksi akan dihapus</strong>
+              <p>
+                Laporan penjualan, daftar transaksi, dan riwayat item akan kosong setelah reset.
+                Pastikan laporan penting sudah diekspor atau dicetak terlebih dahulu.
+              </p>
+            </div>
+          </div>
+          <ul className="reset-list">
+            <li>Transaksi penjualan dan rincian item dihapus.</li>
+            <li>Catatan utang yang sudah lunas ikut dihapus.</li>
+            <li>Reset ditolak selama masih ada utang belum lunas.</li>
+            <li>Stok, harga produk, pelanggan, dan pengguna tetap aman.</li>
+          </ul>
+          <label className="field">
+            <span>Ketik RESET untuk melanjutkan</span>
+            <input
+              className="input"
+              value={resetText}
+              onChange={(event) => setResetText(event.target.value)}
+              placeholder="RESET"
+              autoComplete="off"
+              autoFocus
+            />
+          </label>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setResetOpen(false);
+                setResetText("");
+              }}
+              disabled={resetBusy}
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => void resetSalesHistory()}
+              disabled={resetBusy || resetText.trim().toUpperCase() !== "RESET"}
+            >
+              {resetBusy ? "Menghapus..." : "Hapus Riwayat Permanen"}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

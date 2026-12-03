@@ -332,7 +332,82 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       return debt;
     }
 
-    case "get_settings": return settings;
+    case "sales_report": {
+      const from = String(a.from ?? "");
+      const to = String(a.to ?? "");
+      const rows = sales
+        .filter((sale) => sale.createdAt.slice(0, 10) >= from && sale.createdAt.slice(0, 10) <= to)
+        .sort((left, right) => right.id - left.id);
+      const details = rows.map((sale) => saleDetails[sale.id]).filter(Boolean);
+      const revenue = rows.reduce((sum, sale) => sum + sale.total, 0);
+      const items = rows.reduce((sum, sale) => sum + sale.itemCount, 0);
+      const discount = details.reduce((sum, detail) => sum + (detail.discount ?? 0), 0);
+      const byMethod = new Map<string, { count: number; total: number }>();
+      for (const sale of rows) {
+        const current = byMethod.get(sale.method) ?? { count: 0, total: 0 };
+        current.count += 1;
+        current.total += sale.total;
+        byMethod.set(sale.method, current);
+      }
+      const byDay = new Map<string, { revenue: number; count: number }>();
+      for (const sale of rows) {
+        const key = sale.createdAt.slice(0, 10);
+        const current = byDay.get(key) ?? { revenue: 0, count: 0 };
+        current.revenue += sale.total;
+        current.count += 1;
+        byDay.set(key, current);
+      }
+      const productTotals = new Map<string, { qty: number; revenue: number }>();
+      for (const detail of details) {
+        for (const item of detail.items) {
+          const current = productTotals.get(item.name) ?? { qty: 0, revenue: 0 };
+          current.qty += item.qty;
+          current.revenue += item.lineTotal;
+          productTotals.set(item.name, current);
+        }
+      }
+      return {
+        from, to,
+        totals: { revenue, transactions: rows.length, items, discount, average: rows.length ? Math.round(revenue / rows.length) : 0 },
+        methods: Array.from(byMethod.entries())
+          .map(([method, value]) => ({ method, count: value.count, total: value.total }))
+          .sort((left, right) => right.total - left.total),
+        daily: Array.from(byDay.entries())
+          .map(([date, value]) => ({ date, revenue: value.revenue, count: value.count }))
+          .sort((left, right) => left.date.localeCompare(right.date)),
+        topProducts: Array.from(productTotals.entries())
+          .map(([name, value]) => ({ name, qty: value.qty, revenue: value.revenue }))
+          .sort((left, right) => right.qty - left.qty).slice(0, 8),
+        rows,
+        truncated: false,
+      };
+    }
+    case "sales_report_rows": {
+      const from = String(a.from ?? "");
+      const to = String(a.to ?? "");
+      return sales
+        .filter((sale) => sale.createdAt.slice(0, 10) >= from && sale.createdAt.slice(0, 10) <= to)
+        .sort((left, right) => right.id - left.id);
+    }
+    case "reset_sales_history": {
+      if (debts.some((debt) => debt.status !== "PAID")) {
+        throw new Error("Masih ada utang belum lunas. Selesaikan utang piutang sebelum reset riwayat.");
+      }
+      const outcome = { sales: sales.length, items: sales.reduce((sum, sale) => sum + sale.itemCount, 0), debts: debts.length };
+      sales.splice(0, sales.length);
+      debts.splice(0, debts.length);
+      for (const key of Object.keys(saleDetails)) delete saleDetails[Number(key)];
+      stats.todayRevenue = 0;
+      stats.todayCount = 0;
+      stats.recent = [];
+      return outcome;
+    }
+    case "save_report_csv": {
+      const name = String(a.fileName ?? "Laporan.csv");
+      return `C:\\Users\\Public\\Documents\\Rizki Motor\\Laporan\\${name}`;
+    }
+    case "open_report_folder": return null;
+ case "get_settings": return settings;
     case "save_settings": Object.assign(settings, a.settings); return settings;
     case "list_printers": return [{ name: "EPSON TM-T82", isDefault: true }, { name: "Microsoft Print to PDF", isDefault: false }];
     case "test_print": return "Halaman tes berhasil dikirim ke printer.";

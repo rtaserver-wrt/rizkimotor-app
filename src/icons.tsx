@@ -227,6 +227,13 @@ export const IconPrint = (p: Props) => (
   </svg>
 );
 
+export const IconDownload = (p: Props) => (
+ <svg {...base(p)}>
+ <path d="M12 3v12M7 10l5 5 5-5" />
+ <path d="M4 20h16" />
+ </svg>
+);
+
 export const IconChevronDown = (p: Props) => (
   <svg {...base(p)}><path d="m6 9 6 6 6-6" /></svg>
 );
@@ -260,5 +267,6 @@ export const ICONS: Record<IconName, (p: Props) => ReactElement> = {
   users: IconUsers,
   customer: IconCustomer,
   wallet: IconWallet,
+ chart: IconChart,
   settings: IconSettings,
 };

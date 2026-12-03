@@ -9,6 +9,7 @@ import ProductsPage from "./ProductsPage";
 import CategoriesPage from "./CategoriesPage";
 import BarcodePage from "./BarcodePage";
 import TransactionsPage from "./TransactionsPage";
+import ReportsPage from "./ReportsPage";
 import CustomersPage from "./CustomersPage";
 import DebtsPage from "./DebtsPage";
 import UsersPage from "./UsersPage";
@@ -25,6 +26,7 @@ const NAV_GROUP: Record<ModuleKey, string> = {
   dashboard: "Utama",
   kasir: "Utama",
   transaksi: "Penjualan",
+  laporan: "Penjualan",
   pelanggan: "Penjualan",
   utang: "Penjualan",
   produk: "Katalog",
@@ -81,6 +83,8 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
         return <BarcodePage />;
       case "transaksi":
         return <TransactionsPage />;
+      case "laporan":
+        return <ReportsPage />;
       case "pelanggan":
         return <CustomersPage />;
       case "utang":
@@ -88,7 +92,7 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
       case "pengguna":
         return <UsersPage currentUserId={user.id} />;
       case "pengaturan":
-        return <SettingsPage />;
+        return <SettingsPage user={user} />;
       default:
         return <DashboardHome onNavigate={openModule} />;
     }

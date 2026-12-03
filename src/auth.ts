@@ -44,6 +44,7 @@ export type ModuleKey =
   | "kategori"
   | "barcode"
   | "transaksi"
+  | "laporan"
   | "pelanggan"
   | "utang"
   | "pengguna"
@@ -66,6 +67,7 @@ export type IconName =
   | "users"
   | "customer"
   | "wallet"
+  | "chart"
   | "settings";
 
 // Hak akses per modul. Ubah daftar role di sini untuk mengatur menu tiap role.
@@ -76,6 +78,7 @@ export const MODULES: Module[] = [
   { key: "kategori", label: "Kategori", icon: "tag", roles: ["owner", "admin"] },
   { key: "barcode", label: "Cetak Barcode", icon: "barcode", roles: ["owner", "admin"] },
   { key: "transaksi", label: "Transaksi", icon: "receipt", roles: ["owner", "admin", "pegawai"] },
+  { key: "laporan", label: "Laporan", icon: "chart", roles: ["owner", "admin"] },
   { key: "pelanggan", label: "Pelanggan", icon: "customer", roles: ["owner", "admin"] },
   { key: "utang", label: "Utang Piutang", icon: "wallet", roles: ["owner", "admin"] },
   { key: "pengguna", label: "Pengguna", icon: "users", roles: ["owner"] },

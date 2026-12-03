@@ -1054,3 +1054,77 @@ border-bottom: 1px solid var(--outline-variant);
 .auth-card-head h1 { font-size: 1.5rem; }
 .auth-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- Laporan ---------- */
+.report-filter { display: flex; flex-direction: column; gap: 0.85rem; margin-bottom: 0.85rem; }
+.report-filter-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
+.report-filter-label { font-size: 0.8rem; font-weight: 650; letter-spacing: -0.005em; }
+.report-date-range { padding-top: 0.8rem; border-top: 1px dashed var(--outline-variant); }
+.report-range-arrow { color: var(--text-tertiary); font-size: 0.8rem; }
+.report-date-error { color: var(--destructive); margin-left: 0.4rem; }
+.report-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.8rem; margin-bottom: 0.85rem; }
+.report-stat { padding: 0.9rem 1rem; display: flex; flex-direction: column; gap: 0.28rem; min-width: 0; }
+.report-stat > span { font-size: 0.75rem; font-weight: 550; color: var(--text-secondary); }
+.report-stat > strong { font-family: var(--font-mono); font-size: 1.12rem; font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.report-stat > small { font-size: 0.72rem; color: var(--text-tertiary); }
+.report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; margin-bottom: 0.85rem; }
+.report-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.7rem; margin-bottom: 0.85rem; }
+.report-card-head .section-title { font-size: 0.86rem; }
+.report-method-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.78rem; }
+.report-method-row { display: flex; align-items: center; gap: 0.55rem; }
+.report-method-row > strong { margin-left: auto; font-family: var(--font-mono); font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
+.report-share { height: 5px; margin-top: 0.42rem; border-radius: 999px; background: var(--surface-high); overflow: hidden; }
+.report-share > span { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width 0.35s ease; }
+.report-product-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.62rem; }
+.report-product-list li { display: flex; align-items: center; gap: 0.55rem; min-width: 0; }
+.report-rank { font-family: var(--font-mono); font-size: 0.72rem; font-weight: 650; color: var(--text-tertiary); width: 1.4rem; flex-shrink: 0; }
+.report-product-list li:first-child .report-rank { color: var(--primary); }
+.report-product-name { flex: 1; min-width: 0; font-size: 0.78rem; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.report-product-qty { flex-shrink: 0; }
+.report-product-list li > strong { font-family: var(--font-mono); font-size: 0.76rem; font-weight: 600; white-space: nowrap; }
+.report-chart { align-items: flex-end; justify-content: center; }
+.report-chart .chart-column { min-width: 0; flex: 1 1 0; max-width: 72px; }
+.report-chart .chart-track { height: 132px; }
+.report-chart.is-dense { overflow-x: auto; padding-bottom: 0.35rem; }
+.report-chart.is-dense .chart-column { flex: 1 1 0; max-width: 30px; }
+.report-chart .chart-day { font-size: 0.7rem; text-align: center; white-space: nowrap; }
+.chart-day.is-hidden { visibility: hidden; }
+.report-table-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.7rem; padding: 0.95rem 1.05rem 0.85rem; border-bottom: 1px solid var(--outline-variant); }
+.report-table-head .section-title { font-size: 0.86rem; }
+.reports-table { min-width: 760px; }
+.report-saved { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; margin-bottom: 0.85rem; border-color: var(--primary-border); background: var(--primary-soft); }
+.report-saved-body { display: flex; align-items: center; gap: 0.65rem; min-width: 0; }
+.report-saved-icon { width: 34px; height: 34px; display: grid; place-items: center; flex-shrink: 0; border-radius: 9px; background: var(--surface-container); color: var(--primary); }
+.report-saved-body p { overflow-wrap: anywhere; }
+.report-inline-hint { display: flex; align-items: center; gap: 0.4rem; color: var(--destructive); }
+.report-footnote { margin-top: 0.8rem; }
+
+@media (max-width: 980px) {
+ .report-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+ .report-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 620px) {
+ .report-filter-head { flex-direction: column; }
+ .report-date-range { width: 100%; }
+ .report-date-range .date-field { flex: 1; }
+ .report-date-range .date-field .input { width: 100%; }
+ .report-range-arrow { display: none; }
+ .report-summary { grid-template-columns: 1fr; }
+ .report-saved { align-items: flex-start; flex-direction: column; }
+ .report-table-head { flex-wrap: wrap; }
+}
+.settings-danger { border-color: var(--red-border, var(--outline-variant)); }
+.settings-danger-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding-top: 0.75rem; border-top: 1px dashed var(--outline-variant); }
+.settings-danger-row p { max-width: 620px; }
+.reset-warning { display: flex; gap: 0.65rem; padding: 0.85rem 0.9rem; border-radius: var(--radius-sm); background: var(--red-soft); color: var(--text); }
+.reset-warning > svg { color: var(--red); flex-shrink: 0; margin-top: 0.1rem; }
+.reset-warning strong { display: block; font-size: 0.82rem; }
+.reset-warning p { margin-top: 0.25rem; font-size: 0.76rem; color: var(--text-secondary); }
+.reset-list { margin: 0; padding-left: 1.15rem; display: flex; flex-direction: column; gap: 0.28rem; font-size: 0.78rem; color: var(--text-secondary); }
+@media (max-width: 620px) {
+ .settings-danger-row { align-items: flex-start; flex-direction: column; }
+ .settings-danger-row .btn { width: 100%; }
+}
+.report-chart .chart-track { background: transparent; border-radius: 0; box-shadow: inset 0 -1px 0 var(--outline-variant); }
+.report-chart .chart-column.today .chart-track { background: transparent; box-shadow: inset 0 -1px 0 var(--primary); }
+.report-chart.is-dense { overflow: visible; }
