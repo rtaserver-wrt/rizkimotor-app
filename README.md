@@ -105,7 +105,8 @@ Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) akan:
 - membangun **macOS universal** (DMG dengan ad-hoc signature, tanpa sertifikat),
 - membangun **Linux x64** (AppImage, DEB, RPM),
 - mengambil catatan rilis dari `CHANGELOG.md` dan memvalidasi versi tag,
-- membuat checksum `SHA256SUMS.txt`,
+- membuat manifest pembaruan `latest.json` beserta tanda tangan minisign,
+- membuat checksum `SHA256SUMS.txt` (termasuk `latest.json`),
 - mempublikasikan GitHub Release beserta semua berkas.
 
 Untuk menguji seluruh build tanpa menerbitkan rilis, jalankan workflow **Release** secara manual (`workflow_dispatch`). Berkas tersedia sebagai artifact pada halaman run Actions.
@@ -115,6 +116,24 @@ Catatan rilis juga dapat dibuat secara lokal:
 ```bash
 node scripts/release-notes.mjs v0.1.0
 ```
+
+### Pembaruan aplikasi
+
+Mulai v0.2.0, halaman **Pengaturan > Pembaruan Aplikasi** memeriksa rilis terbaru di GitHub, menampilkan catatan rilis, lalu mengunduh dan memasang pembaruan langsung dari dalam aplikasi. Aplikasi akan dimulai ulang otomatis setelah pembaruan selesai.
+
+Pembaruan memakai tanda tangan **minisign** (bukan code signing OS). Kunci publik disimpan di `src-tauri/tauri.conf.json`; kunci privat dan password-nya hanya boleh berada di GitHub Actions secrets:
+
+- `TAURI_SIGNING_PRIVATE_KEY` - isi berkas kunci privat minisign.
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` - password kunci privat tersebut.
+
+Endpoints pembaruan mengarah ke `https://github.com/rtaserver/rizkimotor-app/releases/latest/download/latest.json`. Workflow rilis membuat `latest.json` dari `CHANGELOG.md`, menyertakan URL dan signature untuk Windows, macOS (Intel & Apple Silicon), dan Linux, lalu mengunggahnya bersama artifact lain. Jangan menghapus `latest.json` atau berkas `.sig` dari rilis, karena pemeriksaan pembaruan akan gagal.
+
+Catatan:
+
+- Pembaruan otomatis hanya tersedia untuk instalasi yang dibangun mulai v0.2.0. Instalasi lama perlu memasang v0.2.0 secara manual satu kali.
+- Di Linux, pembaruan otomatis hanya untuk **AppImage**. Paket DEB/RPM diperbarui manual melalui package manager.
+- Versi portable Windows tidak ikut diperbarui otomatis; gunakan installer NSIS agar pembaruan dapat dipasang.
+- Jika kunci privat hilang, pengguna tidak dapat menerima pembaruan berikutnya sampai aplikasi dipasang ulang dengan kunci baru. Simpan cadangan kunci di tempat aman.
 
 ### Menjalankan build unsigned
 

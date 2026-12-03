@@ -27,3 +27,17 @@ export function humanError(error: unknown, fallback = "Terjadi kesalahan. Coba l
   if (TECHNICAL.test(message) || message.length > 220) return fallback;
   return message;
 }
+
+const UPDATE_RULES: Array<[RegExp, string]> = [
+  [/signature|tanda tangan|minisign/i, "Berkas pembaruan tidak valid atau rusak. Coba periksa ulang pembaruan."],
+  [/release JSON|update endpoint|Could not fetch a valid release|404/i, "Manifest pembaruan tidak ditemukan. Rilis terbaru mungkin belum tersedia di server."],
+];
+
+export function humanUpdateError(error: unknown, fallback = "Pembaruan belum dapat diproses. Coba lagi."): string {
+  const raw = typeof error === "string" ? error : error instanceof Error ? error.message : String(error ?? "");
+  const message = raw.replace(/^Error:\s*/i, "").trim();
+  for (const [pattern, friendly] of UPDATE_RULES) {
+    if (pattern.test(message)) return friendly;
+  }
+  return humanError(error, fallback);
+}

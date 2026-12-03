@@ -5,6 +5,22 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
+### Ditambahkan
+
+- **Pemeriksaan pembaruan di dalam aplikasi** pada Pengaturan > Pembaruan Aplikasi: status versi terpasang, versi terbaru, tanggal rilis, dan catatan rilis.
+- **Update langsung**: pembaruan diunduh dengan bilah progres, dipasang, lalu aplikasi dimulai ulang otomatis tanpa membuka browser.
+- Pemeriksaan otomatis saat halaman Pengaturan dibuka beserta tombol **Cek Pembaruan** untuk memeriksa ulang kapan saja.
+- Manifest pembaruan `latest.json` yang dibuat otomatis di setiap rilis beserta tanda tangan minisign untuk Windows, macOS (Intel & Apple Silicon), dan Linux.
+- Dukungan pembaruan otomatis di macOS, Windows (NSIS), dan Linux AppImage.
+
+### Catatan
+
+- Build tetap **unsigned** (tanpa code signing OS). Tanda tangan pembaruan memakai kunci minisign terpisah, jadi tidak diperlukan sertifikat.
+- Pembaruan otomatis hanya berlaku untuk instalasi yang dibangun mulai v0.2.0. Instalasi v0.1.1 perlu memasang v0.2.0 secara manual satu kali.
+- Pada Linux, pembaruan otomatis hanya untuk paket **AppImage**; pengguna DEB/RPM memasang versi baru secara manual karena keterbatasan hak akses paket sistem.
+- Aplikasi portable (EXE tanpa installer) tidak ikut diperbarui otomatis.
 ## [0.1.1] - 2026-12-03
 
 ### Diperbaiki

@@ -655,3 +655,86 @@ td .price-codes { margin-top: 0; }
   .receipt-paper { max-width: 56mm; }
   .barcode-label { border-color: #999; }
 }
+
+/* ----------------------------------------------------------
+   Pembaruan aplikasi
+   ---------------------------------------------------------- */
+.update-head { display: flex; align-items: flex-start; gap: 0.75rem; }
+.update-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid var(--primary-border);
+}
+.update-heading { flex: 1; min-width: 0; }
+.update-head .badge { flex-shrink: 0; }
+.update-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.update-status-ok { color: var(--green); }
+.update-status-error {
+  color: var(--red);
+  background: var(--red-soft);
+  border: 1px solid var(--red-border);
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
+}
+.update-release {
+  margin-top: 0.9rem;
+  padding: 0.85rem;
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  background: var(--surface-low);
+}
+.update-version-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.75rem; }
+.update-label {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.update-version { display: block; margin-top: 0.1rem; font-size: 1.05rem; color: var(--primary); }
+.update-notes { margin-top: 0.75rem; border-top: 1px solid var(--outline-variant); padding-top: 0.7rem; }
+.update-notes p {
+  margin-top: 0.3rem;
+  max-height: 170px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.update-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
+.update-progress-wrap { margin-top: 0.9rem; }
+.update-progress-label { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.76rem; color: var(--text-secondary); }
+.update-progress {
+  height: 8px;
+  margin-top: 0.35rem;
+  border-radius: 999px;
+  background: var(--surface-high);
+  overflow: hidden;
+}
+.update-progress span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--primary); transition: width 0.2s ease; }
+.update-progress.indeterminate span { width: 35%; animation: update-slide 1.2s ease-in-out infinite; }
+.update-progress-note { margin-top: 0.35rem; }
+@keyframes update-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+@media (max-width: 560px) {
+  .update-head { flex-wrap: wrap; }
+  .update-head .badge { margin-left: 3rem; }
+  .update-version-row { align-items: flex-start; flex-direction: column; }
+}

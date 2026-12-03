@@ -5,6 +5,7 @@ import { PAPER_LABEL, settingsApi, type PrinterInfo, type Settings } from "../se
 import { humanError } from "../errors";
 import { reportsApi } from "../reports";
 import { ErrorState, Modal, useToast } from "../ui";
+import UpdateSection from "./UpdateSection";
 
 type DetectState =
   | { kind: "idle" }
@@ -384,6 +385,8 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
             </div>
           </div>
         </section>
+
+        <UpdateSection />
 
         <section className="card card-pad">
           <h3 className="section-title" style={{ marginBottom: "0.7rem" }}><IconSettings size={14} /> Keamanan Akun</h3>
