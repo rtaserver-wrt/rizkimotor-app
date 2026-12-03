@@ -5,6 +5,12 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-03
+
+### Diperbaiki
+
+- Latar logo dan seluruh ikon aplikasi (Windows, macOS, Linux, favicon, dan installer) kini transparan sehingga tidak lagi menampilkan kotak hitam di taskbar, shortcut, atau dock.
+
 ## [0.2.0] - 2026-12-03
 
 ### Ditambahkan
