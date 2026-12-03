@@ -1,6 +1,19 @@
 # Rizki Motor POS
 
-Aplikasi point of sale (POS) desktop untuk toko sparepart motor, dibangun dengan Tauri 2, React 19, TypeScript, dan SQLite. Tampilan berbahasa Indonesia dengan mode terang dan gelap, berjalan di Windows 10/11.
+Aplikasi point of sale (POS) desktop untuk toko sparepart motor, dibangun dengan Tauri 2, React 19, TypeScript, dan SQLite. Tampilan berbahasa Indonesia dengan mode terang dan gelap, tersedia untuk **Windows**, **macOS**, dan **Linux**.
+
+[![CI](https://github.com/rtaserver/rizkimotor-app/actions/workflows/ci.yml/badge.svg)](https://github.com/rtaserver/rizkimotor-app/actions/workflows/ci.yml)
+[![Release](https://github.com/rtaserver/rizkimotor-app/actions/workflows/release.yml/badge.svg)](https://github.com/rtaserver/rizkimotor-app/actions/workflows/release.yml)
+
+## Platform yang didukung
+
+| Platform | Berkas rilis | Catatan |
+| --- | --- | --- |
+| Windows 10/11 (x64) | NSIS `.exe`, MSI, portable `.exe` | Cetak thermal langsung lewat Windows spooler atau printer jaringan IP:9100 |
+| macOS 11+ (universal) | DMG untuk Apple Silicon & Intel | Printer jaringan IP:9100; cetak langsung hanya di Windows |
+| Linux x64 (glibc 2.35+) | AppImage, DEB, RPM | WebKitGTK 4.1 (Ubuntu 22.04 atau lebih baru); printer jaringan IP:9100 |
+
+Build rilis **belum ditandatangani** (unsigned). Tidak ada sertifikat code signing Windows, Developer ID macOS, maupun notarization. Lihat bagian [Rilis](#rilis) untuk cara menjalankan aplikasi pada tiap sistem.
 
 ## Fitur
 
@@ -12,7 +25,7 @@ Aplikasi point of sale (POS) desktop untuk toko sparepart motor, dibangun dengan
 - Cetak barcode Code128 dan label barcode; opsi cetak harga normal (Rp) dan/atau kode harga normal/reseller (A=0 sampai J=9; deretan nol disingkat, mis. 100000 menjadi BA5).
 - Transaksi: filter tanggal/pencarian, detail struk, cetak ulang.
 - Laporan penjualan (Owner & Admin): periode mingguan, bulanan, tahunan, atau rentang tanggal kustom; ringkasan omzet, item terjual, rata-rata transaksi, diskon, metode pembayaran, produk terlaris, grafik tren, dan daftar transaksi.
-  - **Ekspor CSV** seluruh transaksi periode terpilih ke `Documents\Rizki Motor\Laporan` (UTF-8, pemisah `;` agar langsung terbaca di Excel Indonesia).
+  - **Ekspor CSV** seluruh transaksi periode terpilih ke folder `Documents/Rizki Motor/Laporan` (UTF-8, pemisah `;` agar langsung terbaca di Excel Indonesia).
   - **Cetak laporan** dalam format A4 atau simpan sebagai PDF.
 - Reset riwayat penjualan (khusus Owner, menu Pengaturan): wajib mengetik `RESET` dan ditolak selama masih ada utang belum lunas. Reset hanya menghapus transaksi, rincian item, dan catatan utang; stok, produk, pelanggan, pengguna, dan pengaturan tetap utuh.
 - Pelanggan dan utang piutang: pembayaran sebagian, status lunas, total outstanding.
@@ -33,30 +46,116 @@ Aplikasi point of sale (POS) desktop untuk toko sparepart motor, dibangun dengan
 
 ## Menjalankan
 
-Prasyarat: Node.js 22+, Rust stable (edition 2024, rustc 1.85+), dan WebView2 (Windows 10/11).
+Prasyarat umum: **Node.js 22+** dan **Rust stable** (edition 2024, rustc 1.85+).
+
+- **Windows**: WebView2 (sudah terpasang di Windows 10/11 terbaru).
+- **macOS**: Xcode Command Line Tools (`xcode-select --install`).
+- **Linux**: WebKitGTK 4.1 dan dependensi build.
 
 ```bash
 npm install
 npm run tauri dev
 ```
 
-Build installer Windows:
+Dependensi Linux (Debian/Ubuntu):
+
+```bash
+sudo apt update
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
+  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+```
+
+Build installer untuk platform saat ini:
 
 ```bash
 npm run tauri build
 ```
 
-Hasil build ada di `src-tauri/target/release/bundle/` (MSI dan NSIS).
+Build macOS universal (Apple Silicon + Intel) dari Mac:
+
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+npm run tauri build -- --target universal-apple-darwin
+```
+
+Hasil build ada di `src-tauri/target/release/bundle/` (atau `src-tauri/target/<target>/release/bundle/` untuk build dengan `--target`):
+
+- Windows: `.exe` (NSIS) dan `.msi`
+- macOS: `.dmg`
+- Linux: `.AppImage`, `.deb`, dan `.rpm`
+
+## Rilis
+
+Changelog lengkap ada di [`CHANGELOG.md`](CHANGELOG.md), mengikuti format Keep a Changelog dan Semantic Versioning.
+
+### Membuat rilis baru
+
+1. Perbarui versi di `package.json`, `src-tauri/tauri.conf.json`, dan `src-tauri/Cargo.toml` (harus sama).
+2. Tambahkan bagian `## [versi] - YYYY-MM-DD` di `CHANGELOG.md`.
+3. Commit, lalu buat dan push tag:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) akan:
+
+- membangun **Windows x64** (NSIS, MSI, portable EXE),
+- membangun **macOS universal** (DMG dengan ad-hoc signature, tanpa sertifikat),
+- membangun **Linux x64** (AppImage, DEB, RPM),
+- mengambil catatan rilis dari `CHANGELOG.md` dan memvalidasi versi tag,
+- membuat checksum `SHA256SUMS.txt`,
+- mempublikasikan GitHub Release beserta semua berkas.
+
+Untuk menguji seluruh build tanpa menerbitkan rilis, jalankan workflow **Release** secara manual (`workflow_dispatch`). Berkas tersedia sebagai artifact pada halaman run Actions.
+
+Catatan rilis juga dapat dibuat secara lokal:
+
+```bash
+node scripts/release-notes.mjs v0.1.0
+```
+
+### Menjalankan build unsigned
+
+**Windows**: saat SmartScreen muncul, pilih **More info** lalu **Run anyway**. Versi portable tidak perlu dipasang.
+
+**macOS**: aplikasi diberi ad-hoc signature tetapi tidak dinotarisasi. Klik kanan aplikasi lalu **Open** pada peluncuran pertama. Bila tetap diblokir:
+
+```bash
+xattr -cr "/Applications/Rizki Motor.app"
+```
+
+**Linux**:
+
+```bash
+chmod +x RizkiMotor_0.1.0_amd64.AppImage
+./RizkiMotor_0.1.0_amd64.AppImage
+
+# Debian/Ubuntu
+sudo apt install ./RizkiMotor_0.1.0_amd64.deb
+
+# Fedora/RHEL
+sudo dnf install ./RizkiMotor_0.1.0_amd64.rpm
+```
+
+Selalu verifikasi unduhan dengan `SHA256SUMS.txt`:
+
+```bash
+sha256sum -c SHA256SUMS.txt          # Linux
+shasum -a 256 -c SHA256SUMS.txt      # macOS
+```
 
 ## Pengujian
 
 ```bash
 npx tsc --noEmit                                       # pemeriksaan tipe frontend
+npm run build                                          # build frontend
 cargo test --manifest-path src-tauri/Cargo.toml        # unit test backend
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
-CI GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) menjalankan pemeriksaan tipe dan build frontend di Node 22 & 24, serta clippy dan test Rust di Windows.
+CI [`.github/workflows/ci.yml`](.github/workflows/ci.yml) menjalankan pemeriksaan tipe dan build frontend di **Node 22 & 24**, serta **clippy** dan **test Rust** di Windows. Dependabot memantau pembaruan npm, Cargo, dan GitHub Actions setiap minggu.
 
 ## Struktur proyek
 
@@ -68,19 +167,30 @@ src/                    Antarmuka React
   devMock.ts            Data tiruan saat `npm run dev` di browser
 src-tauri/
   src/*.rs              Perintah Tauri (auth, products, sales, debts, reports, printer, settings)
-  migrations dibangun di masing-masing modul via `init_schema`
-.github/                Workflow CI dan konfigurasi Dependabot
+  migrations            Dibangun di masing-masing modul via `init_schema`
+scripts/
+  release-notes.mjs     Membuat catatan rilis dari CHANGELOG.md
+.github/
+  workflows/ci.yml      CI: tipe, build, clippy, test
+  workflows/release.yml Build multi-platform dan publikasi rilis
+  dependabot.yml        Pembaruan dependensi mingguan
 ```
 
 ## Penyimpanan data
 
-Database SQLite tersimpan di `%APPDATA%\com.rizkimotor.app\rizkimotor.db` dan tidak terhapus saat aplikasi diperbarui. Cadangkan file tersebut secara berkala, terutama sebelum melakukan reset riwayat penjualan.
+Database SQLite tersimpan di folder data aplikasi sesuai platform dan tidak terhapus saat aplikasi diperbarui:
 
-Laporan CSV disimpan di `%USERPROFILE%\Documents\Rizki Motor\Laporan`, dengan cadangan di `%APPDATA%\com.rizkimotor.app\Laporan` bila folder Dokumen tidak dapat ditulis.
+- **Windows**: `%APPDATA%\com.rizkimotor.app\rizkimotor.db`
+- **macOS**: `~/Library/Application Support/com.rizkimotor.app/rizkimotor.db`
+- **Linux**: `~/.local/share/com.rizkimotor.app/rizkimotor.db`
+
+Cadangkan berkas tersebut secara berkala, terutama sebelum melakukan reset riwayat penjualan.
+
+Laporan CSV disimpan di `Documents/Rizki Motor/Laporan` pada folder pengguna, dengan cadangan di folder data aplikasi (`Laporan`) bila folder Dokumen tidak dapat ditulis.
 
 ## Teknologi
 
 - Tauri 2 + Rust (rusqlite bundled, argon2 untuk hash password)
 - React 19 + TypeScript + Vite
-- Cetak thermal via Windows spooler RAW atau TCP printer jaringan
-- GitHub Actions CI dengan Dependabot untuk npm, Cargo, dan actions
+- Cetak thermal via Windows spooler RAW atau TCP printer jaringan (IP:9100)
+- GitHub Actions CI + release multi-platform dengan Dependabot
