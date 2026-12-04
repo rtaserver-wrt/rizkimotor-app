@@ -21,6 +21,7 @@ export type CashierProduct = {
   id: number;
   code: string;
   name: string;
+  secondName: string;
   categoryId: number | null;
   categoryName: string | null;
   parentCategoryName: string | null;

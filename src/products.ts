@@ -13,6 +13,7 @@ export type Product = {
   id: number;
   code: string;
   name: string;
+  secondName: string;
   categoryId: number | null;
   categoryName: string | null;
   parentCategoryName: string | null;
@@ -29,6 +30,7 @@ export type Product = {
 export type ProductInput = {
   code: string;
   name: string;
+  secondName: string;
   description: string;
   image: string;
   categoryId: number | null;

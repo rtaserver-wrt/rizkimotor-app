@@ -52,7 +52,9 @@ export default function BarcodePage() {
     if (!query) return products;
     return products.filter(
       (product) =>
-        product.name.toLowerCase().includes(query) || product.code.toLowerCase().includes(query),
+        product.name.toLowerCase().includes(query) ||
+        (product.secondName ?? "").toLowerCase().includes(query) ||
+        product.code.toLowerCase().includes(query),
     );
   }, [products, search]);
 
@@ -218,6 +220,7 @@ export default function BarcodePage() {
                         {product.name}
                         </button>
                         <p className="small muted">{product.code}</p>
+                        {product.secondName ? <p className="small muted">{product.secondName}</p> : null}
                       </td>
                       <td><Barcode128 value={product.code} height={22} showText={false} className="barcode-mini" /></td>
                       <td className="num nowrap">{formatRupiah(product.sellPrice)}</td>

@@ -25,6 +25,7 @@ import { printBarcodeLabels } from "../print";
 type FormState = {
   code: string;
   name: string;
+  secondName: string;
   description: string;
   image: string;
   categoryId: string;
@@ -39,6 +40,7 @@ type FormState = {
 const emptyForm: FormState = {
   code: "",
   name: "",
+  secondName: "",
   description: "",
   image: "",
   categoryId: "",
@@ -143,6 +145,7 @@ export default function ProductsPage() {
       if (!query) return true;
       return (
         product.name.toLowerCase().includes(query) ||
+        (product.secondName ?? "").toLowerCase().includes(query) ||
         product.code.toLowerCase().includes(query) ||
         (product.description ?? "").toLowerCase().includes(query)
       );
@@ -160,6 +163,7 @@ export default function ProductsPage() {
     setForm({
       code: product.code,
       name: product.name,
+      secondName: product.secondName ?? "",
       description: product.description ?? "",
       image: product.image ?? "",
       categoryId: product.categoryId ? String(product.categoryId) : "",
@@ -176,6 +180,7 @@ export default function ProductsPage() {
   const submit = async () => {
     const code = form.code.trim().toUpperCase();
     const name = form.name.trim();
+    const secondName = form.secondName.trim();
     const costPrice = Number(digitsOnly(form.costPrice));
     const sellPrice = Number(digitsOnly(form.sellPrice));
     const resellerRaw = digitsOnly(form.resellerPrice);
@@ -187,6 +192,7 @@ export default function ProductsPage() {
     const input: ProductInput = {
       code,
       name,
+      secondName,
       description: form.description.trim(),
       image: form.image,
       categoryId: form.categoryId ? Number(form.categoryId) : null,
@@ -375,6 +381,7 @@ export default function ProductsPage() {
                           <div style={{ minWidth: 0 }}>
                             <p className="name">{product.name}</p>
                             <p className="sub mono">{product.code}</p>
+                            {product.secondName ? <p className="sub product-alt-name">{product.secondName}</p> : null}
                           </div>
                         </div>
                       </td>
@@ -441,9 +448,7 @@ export default function ProductsPage() {
                 placeholder={editing ? editing.code : "Otomatis (RM-0001)"}
                 autoFocus
               />
-              <span className="field-help">
- <span className="field-help">Jumlah yang masuk atau keluar dari gudang.</span>
-              </span>
+              <span className="field-help">Kosongkan agar dibuat otomatis.</span>
             </label>
             <label className="field">
               <span>Nama produk</span>
@@ -453,6 +458,16 @@ export default function ProductsPage() {
                 onChange={(event) => setForm({ ...form, name: event.target.value })}
                 placeholder="mis. Kampas Rem Depan"
               />
+            </label>
+            <label className="field">
+              <span>Nama kedua (opsional)</span>
+              <input
+                className="input"
+                value={form.secondName}
+                onChange={(event) => setForm({ ...form, secondName: event.target.value })}
+                placeholder="mis. nama lain atau sebutan di toko"
+              />
+              <span className="field-help">Dipakai untuk pencarian. Transaksi tetap memakai nama pertama.</span>
             </label>
             <label className="field">
               <span>Kategori</span>

@@ -16,6 +16,7 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             code TEXT NOT NULL UNIQUE COLLATE NOCASE,
             name TEXT NOT NULL,
+            second_name TEXT NOT NULL DEFAULT '',
             description TEXT NOT NULL DEFAULT '',
             image TEXT NOT NULL DEFAULT '',
             category_id INTEGER REFERENCES categories(id),
@@ -63,6 +64,12 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
         "image",
         "ALTER TABLE products ADD COLUMN image TEXT NOT NULL DEFAULT ''",
     )?;
+    ensure_column(
+        conn,
+        "products",
+        "second_name",
+        "ALTER TABLE products ADD COLUMN second_name TEXT NOT NULL DEFAULT ''",
+    )?;
     Ok(())
 }
 
@@ -98,6 +105,8 @@ pub struct Product {
     pub id: i64,
     pub code: String,
     pub name: String,
+    /// Nama tambahan untuk pencarian dan tampilan; transaksi tetap memakai nama pertama.
+    pub second_name: String,
     pub category_id: Option<i64>,
     pub category_name: Option<String>,
     pub parent_category_name: Option<String>,
@@ -118,6 +127,8 @@ pub struct Product {
 pub struct ProductInput {
     pub code: String,
     pub name: String,
+    #[serde(default)]
+    pub second_name: String,
     #[serde(default)]
     pub description: String,
     #[serde(default)]
@@ -144,7 +155,7 @@ pub struct StockMovement {
     pub created_at: String,
 }
 
-const PRODUCT_SELECT: &str = "SELECT p.id, p.code, p.name, p.category_id, c.name, pc.name,
+const PRODUCT_SELECT: &str = "SELECT p.id, p.code, p.name, p.second_name, p.category_id, c.name, pc.name,
     p.description, p.image, p.cost_price, p.sell_price, p.reseller_price, p.stock, p.min_stock,
     p.active
     FROM products p
@@ -156,17 +167,18 @@ fn row_to_product(row: &Row) -> rusqlite::Result<Product> {
         id: row.get(0)?,
         code: row.get(1)?,
         name: row.get(2)?,
-        category_id: row.get(3)?,
-        category_name: row.get(4)?,
-        parent_category_name: row.get(5)?,
-        description: row.get(6)?,
-        image: row.get(7)?,
-        cost_price: row.get(8)?,
-        sell_price: row.get(9)?,
-        reseller_price: row.get(10)?,
-        stock: row.get(11)?,
-        min_stock: row.get(12)?,
-        active: row.get::<_, i64>(13)? != 0,
+        second_name: row.get(3)?,
+        category_id: row.get(4)?,
+        category_name: row.get(5)?,
+        parent_category_name: row.get(6)?,
+        description: row.get(7)?,
+        image: row.get(8)?,
+        cost_price: row.get(9)?,
+        sell_price: row.get(10)?,
+        reseller_price: row.get(11)?,
+        stock: row.get(12)?,
+        min_stock: row.get(13)?,
+        active: row.get::<_, i64>(14)? != 0,
     })
 }
 
@@ -435,9 +447,14 @@ pub fn list_categories_with_counts(
 pub fn list_products(state: State<AppState>, search: Option<String>) -> Result<Vec<Product>, String> {
     require_role(&state, MANAGERS)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    let pattern = format!("%{}%", search.unwrap_or_default().trim());
+    search_products(&conn, &search.unwrap_or_default())
+}
+
+fn search_products(conn: &Connection, search: &str) -> Result<Vec<Product>, String> {
+    let pattern = format!("%{}%", search.trim());
     let sql = format!(
-        "{PRODUCT_SELECT} WHERE p.code LIKE ?1 OR p.name LIKE ?1 OR c.name LIKE ?1 OR pc.name LIKE ?1 ORDER BY p.name COLLATE NOCASE"
+        "{PRODUCT_SELECT} WHERE p.code LIKE ?1 OR p.name LIKE ?1 OR p.second_name LIKE ?1
+           OR c.name LIKE ?1 OR pc.name LIKE ?1 ORDER BY p.name COLLATE NOCASE"
     );
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let rows = stmt
@@ -462,12 +479,13 @@ fn insert_product(conn: &mut Connection, user_name: &str, input: ProductInput) -
         input.code = generate_product_code(&tx)?;
     }
     tx.execute(
-        "INSERT INTO products (code, name, description, image, category_id, cost_price, sell_price,
-                               reseller_price, stock, min_stock, active)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        "INSERT INTO products (code, name, second_name, description, image, category_id, cost_price,
+                               sell_price, reseller_price, stock, min_stock, active)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             input.code.trim(),
             input.name.trim(),
+            input.second_name.trim(),
             input.description.trim(),
             input.image.trim(),
             input.category_id,
@@ -539,13 +557,15 @@ fn update_product_row(conn: &Connection, id: i64, input: ProductInput) -> Result
     validate(&input)?;
     let changed = conn
         .execute(
-            "UPDATE products SET code = ?1, name = ?2, description = ?3, image = ?4, category_id = ?5,
-                    cost_price = ?6, sell_price = ?7, reseller_price = ?8, min_stock = ?9,
-                    active = ?10, updated_at = datetime('now', 'localtime')
-             WHERE id = ?11",
+            "UPDATE products SET code = ?1, name = ?2, second_name = ?3, description = ?4,
+                    image = ?5, category_id = ?6, cost_price = ?7, sell_price = ?8,
+                    reseller_price = ?9, min_stock = ?10, active = ?11,
+                    updated_at = datetime('now', 'localtime')
+             WHERE id = ?12",
             params![
                 input.code.trim(),
                 input.name.trim(),
+                input.second_name.trim(),
                 input.description.trim(),
                 input.image.trim(),
                 input.category_id,
@@ -647,6 +667,7 @@ pub struct CashierProduct {
     pub id: i64,
     pub code: String,
     pub name: String,
+    pub second_name: String,
     pub category_id: Option<i64>,
     pub category_name: Option<String>,
     pub parent_category_name: Option<String>,
@@ -669,13 +690,14 @@ pub fn list_cashier_products(
     let pattern = format!("%{}%", search.trim());
     let mut stmt = conn
         .prepare(
-            "SELECT p.id, p.code, p.name, p.category_id, c.name, pc.name, p.description, p.image,
-                    p.sell_price, p.reseller_price, p.stock, p.min_stock
+            "SELECT p.id, p.code, p.name, p.second_name, p.category_id, c.name, pc.name,
+                    p.description, p.image, p.sell_price, p.reseller_price, p.stock, p.min_stock
              FROM products p
              LEFT JOIN categories c ON c.id = p.category_id
              LEFT JOIN categories pc ON pc.id = c.parent_id
              WHERE p.active = 1
-               AND (p.code LIKE ?1 OR p.name LIKE ?1 OR c.name LIKE ?1 OR pc.name LIKE ?1)
+               AND (p.code LIKE ?1 OR p.name LIKE ?1 OR p.second_name LIKE ?1
+                    OR c.name LIKE ?1 OR pc.name LIKE ?1)
              ORDER BY p.name COLLATE NOCASE",
         )
         .map_err(|e| e.to_string())?;
@@ -685,15 +707,16 @@ pub fn list_cashier_products(
                 id: r.get(0)?,
                 code: r.get(1)?,
                 name: r.get(2)?,
-                category_id: r.get(3)?,
-                category_name: r.get(4)?,
-                parent_category_name: r.get(5)?,
-                description: r.get(6)?,
-                image: r.get(7)?,
-                sell_price: r.get(8)?,
-                reseller_price: r.get(9)?,
-                stock: r.get(10)?,
-                min_stock: r.get(11)?,
+                second_name: r.get(3)?,
+                category_id: r.get(4)?,
+                category_name: r.get(5)?,
+                parent_category_name: r.get(6)?,
+                description: r.get(7)?,
+                image: r.get(8)?,
+                sell_price: r.get(9)?,
+                reseller_price: r.get(10)?,
+                stock: r.get(11)?,
+                min_stock: r.get(12)?,
             })
         })
         .map_err(|e| e.to_string())?
@@ -715,6 +738,7 @@ mod tests {
         ProductInput {
             code: code.into(),
             name: "Kampas rem".into(),
+            second_name: String::new(),
             description: String::new(),
             image: String::new(),
             category_id: None,
@@ -760,6 +784,33 @@ mod tests {
         let mut bad = input("KR-04", 0);
         bad.sell_price = -1;
         assert!(insert_product(&mut conn, "Owner", bad).is_err());
+    }
+
+    #[test]
+    fn second_name_is_optional_and_searchable() {
+        let mut conn = test_db();
+        let tanpa = insert_product(&mut conn, "Owner", input("KR-50", 0)).unwrap();
+        assert_eq!(tanpa.second_name, "");
+
+        let mut data = input("KR-51", 0);
+        data.name = "Kampas Rem Beat".into();
+        data.second_name = "Kampas belakang".into();
+        let produk = insert_product(&mut conn, "Owner", data).unwrap();
+        assert_eq!(produk.second_name, "Kampas belakang");
+
+        let dari_kedua = search_products(&conn, "belakang").unwrap();
+        assert_eq!(dari_kedua.len(), 1);
+        assert_eq!(dari_kedua[0].id, produk.id);
+
+        let dari_pertama = search_products(&conn, "rem beat").unwrap();
+        assert_eq!(dari_pertama.len(), 1);
+        assert_eq!(dari_pertama[0].id, produk.id);
+
+        let mut update = input("KR-51", 0);
+        update.name = "Kampas Rem Beat".into();
+        update.second_name = String::new();
+        let hasil = update_product_row(&conn, produk.id, update).unwrap();
+        assert_eq!(hasil.second_name, "");
     }
 
     #[test]

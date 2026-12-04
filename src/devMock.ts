@@ -1,14 +1,14 @@
 // Mock hanya aktif pada `npm run dev` di browser biasa (bukan Tauri),
 // supaya tampilan bisa diperiksa tanpa database asli.
 const products: any[] = [
-  { id: 1, code: "SPR-001", name: "Kampas Rem Depan Beat", categoryId: 2, categoryName: "Rem", parentCategoryName: "Sparepart", description: "Kampas rem original, cocok untuk Beat/Scoopy.", image: "", costPrice: 18000, sellPrice: 25000, resellerPrice: 22000, stock: 24, minStock: 5, active: true },
-  { id: 2, code: "SPR-002", name: "Filter Udara Vario 125", categoryId: 3, categoryName: "Filter", parentCategoryName: "Sparepart", description: "", image: "", costPrice: 27000, sellPrice: 38000, resellerPrice: 34000, stock: 3, minStock: 6, active: true },
-  { id: 3, code: "OIL-001", name: "Oli Mesin Shell 0.8L", categoryId: 4, categoryName: "Oli & Cairan", parentCategoryName: "Perawatan", description: "Oli mesin matic 10W-30.", image: "", costPrice: 42000, sellPrice: 55000, resellerPrice: null, stock: 12, minStock: 4, active: true },
-  { id: 4, code: "SPR-003", name: "Busi NGK CPR9EA-9", categoryId: 5, categoryName: "Kelistrikan", parentCategoryName: "Sparepart", description: "", image: "", costPrice: 18000, sellPrice: 27000, resellerPrice: 24000, stock: 0, minStock: 4, active: true },
-  { id: 5, code: "SPR-004", name: "Rantai + Gir Set Supra", categoryId: 6, categoryName: "Transmisi", parentCategoryName: "Sparepart", description: "Set rantai dan gir depan belakang.", image: "", costPrice: 135000, sellPrice: 178000, resellerPrice: 165000, stock: 5, minStock: 2, active: true },
-  { id: 6, code: "ACC-001", name: "Sarung Tangan Motor", categoryId: 7, categoryName: "Aksesoris", parentCategoryName: "Aksesoris", description: "", image: "", costPrice: 22000, sellPrice: 35000, resellerPrice: 30000, stock: 9, minStock: 3, active: true },
-  { id: 7, code: "OIL-002", name: "Minyak Rem DOT 3", categoryId: 4, categoryName: "Oli & Cairan", parentCategoryName: "Perawatan", description: "", image: "", costPrice: 14000, sellPrice: 22000, resellerPrice: null, stock: 7, minStock: 3, active: true },
-  { id: 8, code: "SPR-005", name: "Lampu LED H4", categoryId: 5, categoryName: "Kelistrikan", parentCategoryName: "Sparepart", description: "", image: "", costPrice: 48000, sellPrice: 68000, resellerPrice: 62000, stock: 2, minStock: 4, active: true },
+  { id: 1, code: "SPR-001", name: "Kampas Rem Depan Beat", secondName: "Kampas depan Beat/Scoopy", categoryId: 2, categoryName: "Rem", parentCategoryName: "Sparepart", description: "Kampas rem original, cocok untuk Beat/Scoopy.", image: "", costPrice: 18000, sellPrice: 25000, resellerPrice: 22000, stock: 24, minStock: 5, active: true },
+  { id: 2, code: "SPR-002", name: "Filter Udara Vario 125", secondName: "Saringan udara Vario", categoryId: 3, categoryName: "Filter", parentCategoryName: "Sparepart", description: "", image: "", costPrice: 27000, sellPrice: 38000, resellerPrice: 34000, stock: 3, minStock: 6, active: true },
+  { id: 3, code: "OIL-001", name: "Oli Mesin Shell 0.8L", secondName: "", categoryId: 4, categoryName: "Oli & Cairan", parentCategoryName: "Perawatan", description: "Oli mesin matic 10W-30.", image: "", costPrice: 42000, sellPrice: 55000, resellerPrice: null, stock: 12, minStock: 4, active: true },
+  { id: 4, code: "SPR-003", name: "Busi NGK CPR9EA-9", secondName: "Busi CPR9EA-9", categoryId: 5, categoryName: "Kelistrikan", parentCategoryName: "Sparepart", description: "", image: "", costPrice: 18000, sellPrice: 27000, resellerPrice: 24000, stock: 0, minStock: 4, active: true },
+  { id: 5, code: "SPR-004", name: "Rantai + Gir Set Supra", secondName: "", categoryId: 6, categoryName: "Transmisi", parentCategoryName: "Sparepart", description: "Set rantai dan gir depan belakang.", image: "", costPrice: 135000, sellPrice: 178000, resellerPrice: 165000, stock: 5, minStock: 2, active: true },
+  { id: 6, code: "ACC-001", name: "Sarung Tangan Motor", secondName: "", categoryId: 7, categoryName: "Aksesoris", parentCategoryName: "Aksesoris", description: "", image: "", costPrice: 22000, sellPrice: 35000, resellerPrice: 30000, stock: 9, minStock: 3, active: true },
+  { id: 7, code: "OIL-002", name: "Minyak Rem DOT 3", secondName: "", categoryId: 4, categoryName: "Oli & Cairan", parentCategoryName: "Perawatan", description: "", image: "", costPrice: 14000, sellPrice: 22000, resellerPrice: null, stock: 7, minStock: 3, active: true },
+  { id: 8, code: "SPR-005", name: "Lampu LED H4", secondName: "", categoryId: 5, categoryName: "Kelistrikan", parentCategoryName: "Sparepart", description: "", image: "", costPrice: 48000, sellPrice: 68000, resellerPrice: 62000, stock: 2, minStock: 4, active: true },
 ];
 
 const customers: any[] = [
@@ -146,7 +146,7 @@ const stats = {
 };
 
 const cashierProducts = products.map((p) => ({
-  id: p.id, code: p.code, name: p.name, categoryId: p.categoryId, categoryName: p.categoryName,
+  id: p.id, code: p.code, name: p.name, secondName: p.secondName ?? "", categoryId: p.categoryId, categoryName: p.categoryName,
   parentCategoryName: p.parentCategoryName, description: p.description, image: p.image,
   sellPrice: p.sellPrice, resellerPrice: p.resellerPrice, stock: p.stock, minStock: p.minStock,
 }));
@@ -191,11 +191,13 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
 
     case "list_products": {
       const q = String(a.search ?? "").toLowerCase();
-      return products.filter((item) => !q || item.name.toLowerCase().includes(q) || item.code.toLowerCase().includes(q));
+      return products.filter((item) => !q || item.name.toLowerCase().includes(q) ||
+        (item.secondName ?? "").toLowerCase().includes(q) || item.code.toLowerCase().includes(q));
     }
     case "list_cashier_products": {
       const q = String(a.search ?? "").toLowerCase();
-      return cashierProducts.filter((item) => !q || item.name.toLowerCase().includes(q) || item.code.toLowerCase().includes(q));
+      return cashierProducts.filter((item) => !q || item.name.toLowerCase().includes(q) ||
+        (item.secondName ?? "").toLowerCase().includes(q) || item.code.toLowerCase().includes(q));
     }
     case "create_product": {
       const category = categories.find((item) => item.id === a.input.categoryId);
@@ -203,7 +205,8 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       const created = {
         id: nextId++,
         code: a.input.code || `RM-${String(products.length + 1).padStart(4, "0")}`,
-        name: a.input.name, categoryId: a.input.categoryId,
+        name: a.input.name, secondName: a.input.secondName ?? "",
+        categoryId: a.input.categoryId,
         categoryName: category?.name ?? null, parentCategoryName: parent?.name ?? null,
         description: a.input.description ?? "", image: a.input.image ?? "",
         costPrice: a.input.costPrice, sellPrice: a.input.sellPrice, resellerPrice: a.input.resellerPrice ?? null,

@@ -92,6 +92,8 @@ export default function PurchasesPage() {
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [switchOrder, setSwitchOrder] = useState<PurchaseOrderSummary | null>(null);
 
   const [manualOpen, setManualOpen] = useState(false);
   const [manualName, setManualName] = useState("");
@@ -146,6 +148,7 @@ export default function PurchasesPage() {
         (product) =>
           !query ||
           product.name.toLowerCase().includes(query) ||
+          (product.secondName ?? "").toLowerCase().includes(query) ||
           product.code.toLowerCase().includes(query),
       )
       .sort((a, b) => {
@@ -174,6 +177,57 @@ export default function PurchasesPage() {
     setNote("");
     setLines([]);
     setSearch("");
+  };
+
+  const draftHasContent =
+    lines.length > 0 ||
+    supplierName.trim() !== "" ||
+    supplierPhone.trim() !== "" ||
+    supplierAddress.trim() !== "" ||
+    note.trim() !== "";
+
+  const isDirty = useMemo(() => {
+    if (!editing) return draftHasContent;
+    const currentItems = lines
+      .map((line) => [line.productId, line.code, line.name, Number(digitsOnly(line.qty)) || 0, line.costPrice].join("|"))
+      .sort();
+    const savedItems = editing.items
+      .map((item) => [item.productId, item.code, item.name, item.qty, item.costPrice].join("|"))
+      .sort();
+    return (
+      JSON.stringify({
+        supplierName: supplierName.trim(),
+        supplierPhone: supplierPhone.trim(),
+        supplierAddress: supplierAddress.trim(),
+        orderDate,
+        note: note.trim(),
+        items: currentItems,
+      }) !==
+      JSON.stringify({
+        supplierName: editing.supplierName,
+        supplierPhone: editing.supplierPhone,
+        supplierAddress: editing.supplierAddress,
+        orderDate: editing.orderDate,
+        note: editing.note,
+        items: savedItems,
+      })
+    );
+  }, [draftHasContent, editing, lines, note, orderDate, supplierAddress, supplierName, supplierPhone]);
+
+  const requestReset = () => {
+    if (isDirty) {
+      setResetOpen(true);
+      return;
+    }
+    resetDraft();
+  };
+
+  const requestOpenOrder = (order: PurchaseOrderSummary) => {
+    if (isDirty && editing?.id !== order.id) {
+      setSwitchOrder(order);
+      return;
+    }
+    void openOrder(order.id);
   };
 
   const suggestedQty = (product: Product) => Math.max(1, product.minStock - product.stock);
@@ -403,11 +457,11 @@ export default function PurchasesPage() {
           <p>Susun kebutuhan barang yang habis atau menipis, lalu cetak sebagai surat pesanan supplier.</p>
         </div>
         <div className="page-actions">
-          <button type="button" className="btn btn-secondary" onClick={resetDraft}>
-            <IconPlus size={15} /> Daftar Baru
+          <button type="button" className="btn btn-secondary" onClick={requestReset}>
+            <IconPlus size={15} /> Daftar baru
           </button>
           <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>
-            <IconRefresh size={15} /> Muat Ulang
+            <IconRefresh size={15} /> Muat ulang
           </button>
         </div>
       </header>
@@ -418,10 +472,10 @@ export default function PurchasesPage() {
             <div className="card-head purchase-card-head">
               <div>
                 <h2>Pilih Barang</h2>
-                <p className="card-subtitle">Klik barang untuk menambahkannya ke daftar belanja.</p>
+                <p className="card-subtitle">Klik barang untuk menambah. Klik lagi untuk menambah jumlah.</p>
               </div>
               <button type="button" className="btn btn-secondary btn-sm" onClick={openManual} disabled={readOnly}>
-                <IconPlus size={14} /> Barang Manual
+                <IconPlus size={14} /> Barang manual
               </button>
             </div>
             <div className="card-pad purchase-toolbar">
@@ -445,7 +499,7 @@ export default function PurchasesPage() {
               </div>
               {mode === "low" && lowStock.length > 0 ? (
                 <button type="button" className="btn btn-soft btn-sm" onClick={addAllLowStock} disabled={readOnly}>
-                  <IconPackagePlus size={14} /> Tambah Semua
+                  <IconPackagePlus size={14} /> Tambah semua
                 </button>
               ) : null}
             </div>
@@ -467,7 +521,8 @@ export default function PurchasesPage() {
               <div className="purchase-product-grid">
                 {visibleProducts.map((product) => {
                   const badge = stockBadge(product);
-                  const selected = lines.some((line) => line.productId === product.id);
+                  const selectedLine = lines.find((line) => line.productId === product.id);
+                  const selected = Boolean(selectedLine);
                   return (
                     <button
                       key={product.id}
@@ -475,13 +530,24 @@ export default function PurchasesPage() {
                       className={`purchase-product ${badge.level === "habis" ? "out" : ""} ${selected ? "selected" : ""}`}
                       onClick={() => addProduct(product)}
                       disabled={readOnly}
+                      aria-pressed={selected}
                       title={selected ? "Tambah lagi ke daftar" : "Tambah ke daftar belanja"}
                     >
                       <div className="purchase-product-top">
                         <span className={`badge ${badge.className}`}>{badge.label}</span>
-                        {selected ? <IconCheck size={15} className="purchase-selected-icon" /> : <IconPlus size={15} />}
+                        {selected ? (
+                          <span className="purchase-selected">
+                            <IconCheck size={13} />
+                            <span>{selectedLine?.qty}</span>
+                          </span>
+                        ) : (
+                          <IconPlus size={15} />
+                        )}
                       </div>
                       <p className="purchase-product-name">{product.name}</p>
+                      {product.secondName ? (
+                        <p className="purchase-product-alt" title={product.secondName}>{product.secondName}</p>
+                      ) : null}
                       <p className="purchase-product-code">{product.code}</p>
                       <div className="purchase-product-foot">
                         <span>Stok {product.stock} · Min {product.minStock}</span>
@@ -493,18 +559,23 @@ export default function PurchasesPage() {
               </div>
             )}
           </section>
+        </div>
 
         <aside className="purchase-panel">
-          <section className="card purchase-editor">
+          <section className="card purchase-editor" aria-labelledby="purchase-editor-title">
             <div className="purchase-editor-head">
-              <div>
-                <p className="update-label">{editing ? "Daftar tersimpan" : "Daftar baru"}</p>
-                <h2>{editing ? editing.number : "Daftar Belanja"}</h2>
+              <div className="purchase-editor-title">
+                <p className="purchase-editor-eyebrow">{editing ? "Daftar tersimpan" : "Daftar baru"}</p>
+                <h2 id="purchase-editor-title">{editing ? editing.number : "Daftar Belanja"}</h2>
               </div>
               {editing ? (
-                <span className={`badge ${statusClass(editing.status)}`}>{PURCHASE_STATUS_LABEL[editing.status]}</span>
+                <span className={`badge ${isDirty ? "badge-warning" : statusClass(editing.status)}`}>
+                  {isDirty ? "Belum disimpan" : PURCHASE_STATUS_LABEL[editing.status]}
+                </span>
               ) : (
-                <span className="badge badge-brand">Belum disimpan</span>
+                <span className={`badge ${lines.length === 0 ? "badge-neutral" : "badge-brand"}`}>
+                  {lines.length === 0 ? "Belum ada barang" : "Belum disimpan"}
+                </span>
               )}
             </div>
 
@@ -519,19 +590,21 @@ export default function PurchasesPage() {
               <div className="purchase-form">
                 <label className="field">
                   <span>Nama supplier</span>
-                  <input className="input" value={supplierName} onChange={(event) => setSupplierName(event.target.value)} placeholder="Contoh: CV Sumber Jaya" disabled={readOnly} />
+                  <input className="input" name="supplierName" autoComplete="organization" value={supplierName} onChange={(event) => setSupplierName(event.target.value)} placeholder="Contoh: CV Sumber Jaya" disabled={readOnly} />
                 </label>
-                <label className="field">
-                  <span>Telepon supplier</span>
-                  <input className="input" value={supplierPhone} onChange={(event) => setSupplierPhone(event.target.value)} placeholder="Opsional" disabled={readOnly} />
-                </label>
+                <div className="purchase-form-row">
+                  <label className="field">
+                    <span>Telepon supplier</span>
+                    <input className="input" name="supplierPhone" type="tel" autoComplete="tel" value={supplierPhone} onChange={(event) => setSupplierPhone(event.target.value)} placeholder="Opsional" disabled={readOnly} />
+                  </label>
+                  <label className="field">
+                    <span>Tanggal pesanan</span>
+                    <input className="input" name="orderDate" type="date" value={orderDate} onChange={(event) => setOrderDate(event.target.value)} disabled={readOnly} />
+                  </label>
+                </div>
                 <label className="field">
                   <span>Alamat supplier</span>
                   <textarea className="textarea" value={supplierAddress} onChange={(event) => setSupplierAddress(event.target.value)} placeholder="Opsional" rows={2} disabled={readOnly} />
-                </label>
-                <label className="field">
-                  <span>Tanggal pesanan</span>
-                  <input className="input" type="date" value={orderDate} onChange={(event) => setOrderDate(event.target.value)} disabled={readOnly} />
                 </label>
                 <label className="field">
                   <span>Catatan</span>
@@ -547,7 +620,7 @@ export default function PurchasesPage() {
               <div className="purchase-lines">
                 {lines.length === 0 ? (
                   <div className="pos-empty">
-                    Belum ada barang. Pilih dari daftar di samping atau tambahkan barang manual.
+                    Belum ada barang. Pilih dari daftar barang atau tambahkan barang manual.
                   </div>
                 ) : (
                   lines.map((line) => (
@@ -608,7 +681,7 @@ export default function PurchasesPage() {
                 onClick={() => void saveDraft(false)}
                 disabled={saving || readOnly || lines.length === 0}
               >
-                {saving ? "Menyimpan..." : "Simpan Daftar"}
+                {saving ? "Menyimpan..." : "Simpan daftar"}
               </button>
               <button
                 type="button"
@@ -616,24 +689,23 @@ export default function PurchasesPage() {
                 onClick={() => void saveDraft(true)}
                 disabled={saving || lines.length === 0 || (readOnly && !editing)}
               >
-                <IconPrint size={15} /> {saving ? "Memproses..." : "Cetak Surat Pesanan"}
+                <IconPrint size={15} /> {saving ? "Memproses..." : "Cetak surat pesanan"}
               </button>
             </div>
           </section>
         </aside>
-        </div>
       </div>
 
-          <section className="card">
-            <div className="card-head">
-              <div>
-                <h2>Riwayat Daftar Belanja</h2>
-                <p className="card-subtitle">Daftar yang sudah disimpan bisa dibuka, dicetak ulang, atau diterima stoknya.</p>
-              </div>
-              <button type="button" className="btn btn-ghost btn-icon" onClick={() => void refreshOrders()} title="Muat ulang riwayat" aria-label="Muat ulang riwayat">
-                <IconRefresh size={15} />
-              </button>
-            </div>
+      <section className="card purchase-history" aria-labelledby="purchase-history-title">
+        <div className="card-head">
+          <div>
+            <h2 id="purchase-history-title">Riwayat Daftar Belanja</h2>
+            <p className="card-subtitle">Daftar yang sudah disimpan bisa dibuka, dicetak ulang, atau diterima stoknya.</p>
+          </div>
+          <button type="button" className="btn btn-ghost btn-icon" onClick={() => void refreshOrders()} title="Muat ulang riwayat" aria-label="Muat ulang riwayat">
+            <IconRefresh size={15} />
+          </button>
+        </div>
             {orders.length === 0 ? (
               <EmptyState
                 icon={<IconPackagePlus size={28} />}
@@ -642,7 +714,8 @@ export default function PurchasesPage() {
               />
             ) : (
               <div className="table-wrap">
-                <table className="data-table purchases-table">
+                <table className="data-table purchases-table" aria-labelledby="purchase-history-title">
+                  <caption className="sr-only">Riwayat daftar belanja yang sudah disimpan</caption>
                   <thead>
                     <tr>
                       <th>No. Pesanan</th>
@@ -657,34 +730,34 @@ export default function PurchasesPage() {
                   <tbody>
                     {orders.map((order) => (
                       <tr key={order.id}>
-                        <td>
-                          <button type="button" className="card-link mono" onClick={() => void openOrder(order.id)} disabled={busyId === order.id}>
+                        <td className="purchase-history-number">
+                          <button type="button" className="card-link mono" onClick={() => requestOpenOrder(order)} disabled={busyId === order.id}>
                             {order.number}
                           </button>
                           <p className="small muted">Dibuat {formatDateTime(order.createdAt)}</p>
                         </td>
-                        <td className="nowrap">{formatDate(order.orderDate)}</td>
-                        <td>{order.supplierName || <span className="muted">Belum diisi</span>}</td>
-                        <td className="num">{order.itemCount}</td>
-                        <td className="num">{formatRupiah(order.total)}</td>
-                        <td>
+                        <td className="nowrap purchase-history-date">{formatDate(order.orderDate)}</td>
+                        <td className="purchase-history-supplier">{order.supplierName || <span className="muted">Belum diisi</span>}</td>
+                        <td className="num purchase-history-items">{order.itemCount} jenis</td>
+                        <td className="num purchase-history-total">{formatRupiah(order.total)}</td>
+                        <td className="purchase-history-status">
                           <span className={`badge ${statusClass(order.status)}`}>{PURCHASE_STATUS_LABEL[order.status]}</span>
                         </td>
-                        <td className="actions purchase-row-actions">
-                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => void openOrder(order.id)} disabled={busyId === order.id} title="Buka daftar" aria-label="Buka daftar">
+                        <td className="actions purchase-row-actions purchase-history-actions">
+                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => requestOpenOrder(order)} disabled={busyId === order.id} title="Buka daftar" aria-label="Buka daftar">
                             <IconEdit size={14} />
                           </button>
                           <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => void printSaved(order.id)} disabled={busyId === order.id} title="Cetak surat pesanan" aria-label="Cetak surat pesanan">
                             <IconPrint size={14} />
                           </button>
                           {order.status === "DRAFT" ? (
-                            <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => void markOrdered(order)} disabled={busyId === order.id} title="Tandai sudah dipesan" aria-label="Tandai sudah dipesan">
-                              <IconCheck size={14} />
+                            <button type="button" className="btn btn-secondary btn-sm purchase-row-status-action" onClick={() => void markOrdered(order)} disabled={busyId === order.id}>
+                              <IconCheck size={14} /> Tandai dipesan
                             </button>
                           ) : null}
                           {order.status === "ORDERED" ? (
-                            <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setReceiving(order)} disabled={busyId === order.id} title="Barang datang" aria-label="Barang datang">
-                              <IconPackagePlus size={14} />
+                            <button type="button" className="btn btn-primary btn-sm purchase-row-status-action" onClick={() => setReceiving(order)} disabled={busyId === order.id}>
+                              <IconPackagePlus size={14} /> Barang datang
                             </button>
                           ) : null}
                           {order.status !== "RECEIVED" ? (
@@ -703,7 +776,7 @@ export default function PurchasesPage() {
 
       <Modal
         open={manualOpen}
-        title="Tambah Barang Manual"
+        title="Tambah barang manual"
         subtitle="Untuk barang yang belum ada di katalog atau belum memiliki kode."
         onClose={() => setManualOpen(false)}
       >
@@ -732,14 +805,47 @@ export default function PurchasesPage() {
       </Modal>
 
       <ConfirmDialog
+        open={switchOrder !== null}
+        title="Buka daftar lain?"
+        description={
+          switchOrder
+            ? `Perubahan pada ${editing ? editing.number : "daftar yang sedang disusun"} belum disimpan dan akan hilang.`
+            : ""
+        }
+        confirmLabel="Buka daftar"
+        cancelLabel="Tetap di sini"
+        busy={false}
+        onConfirm={() => {
+          const next = switchOrder;
+          setSwitchOrder(null);
+          if (next) void openOrder(next.id);
+        }}
+        onClose={() => setSwitchOrder(null)}
+      />
+
+      <ConfirmDialog
+        open={resetOpen}
+        title="Buang daftar dari layar?"
+        description="Barang, supplier, dan catatan yang belum disimpan akan hilang. Daftar yang sudah tersimpan tetap ada di riwayat."
+        confirmLabel="Buang dari layar"
+        cancelLabel="Tetap di sini"
+        busy={false}
+        onConfirm={() => {
+          resetDraft();
+          setResetOpen(false);
+        }}
+        onClose={() => setResetOpen(false)}
+      />
+
+      <ConfirmDialog
         open={receiving !== null}
-        title="Barang Sudah Datang?"
+        title="Barang sudah datang?"
         description={
           receiving
             ? `Stok produk pada ${receiving.number} akan otomatis bertambah sesuai jumlah pesanan. Tindakan ini tidak bisa dibatalkan.`
             : ""
         }
-        confirmLabel="Ya, Tambah Stok"
+        confirmLabel="Ya, tambah stok"
         cancelLabel="Belum"
         tone="primary"
         busy={confirmBusy}
@@ -749,7 +855,7 @@ export default function PurchasesPage() {
 
       <ConfirmDialog
         open={deleting !== null}
-        title="Hapus Daftar Belanja?"
+        title="Hapus daftar belanja?"
         description={deleting ? `${deleting.number} akan dihapus permanen. Stok tidak berubah.` : ""}
         confirmLabel="Hapus"
         busy={confirmBusy}

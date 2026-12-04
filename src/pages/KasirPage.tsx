@@ -100,6 +100,7 @@ export default function KasirPage() {
       if (!query) return true;
       return (
         product.name.toLowerCase().includes(query) ||
+        (product.secondName ?? "").toLowerCase().includes(query) ||
         product.code.toLowerCase().includes(query) ||
         (product.categoryName ?? "").toLowerCase().includes(query) ||
         (product.parentCategoryName ?? "").toLowerCase().includes(query)
@@ -322,6 +323,9 @@ export default function KasirPage() {
                       <img className="pt-image" src={product.image} alt={product.name} />
                     ) : null}
                     <p className="pt-name" title={product.name}>{product.name}</p>
+                    {product.secondName ? (
+                      <p className="pt-alt" title={product.secondName}>{product.secondName}</p>
+                    ) : null}
                     <div className="pt-meta">
                       <span>{product.code}</span>
                       <span className={`stock-${level}`}>{product.stock} stok</span>
