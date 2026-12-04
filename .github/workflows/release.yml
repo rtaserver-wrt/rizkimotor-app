@@ -13,6 +13,15 @@ on:
       - 'scripts/release-notes.mjs'
       - 'scripts/update-manifest.mjs'
   workflow_dispatch:
+    inputs:
+      signing_key:
+        description: "Kunci tanda tangan rilis"
+        required: true
+        default: current
+        type: choice
+        options:
+          - current
+          - legacy
 
 concurrency:
   group: release-${{ github.repository }}
@@ -116,6 +125,9 @@ jobs:
     if: needs.prepare.outputs.should_release == 'true'
     needs: prepare
     runs-on: ${{ matrix.os }}
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.signing_key == 'legacy' && secrets.TAURI_LEGACY_SIGNING_PRIVATE_KEY || secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.signing_key == 'legacy' && secrets.TAURI_LEGACY_SIGNING_PRIVATE_KEY_PASSWORD || secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     strategy:
       fail-fast: false
       matrix:
