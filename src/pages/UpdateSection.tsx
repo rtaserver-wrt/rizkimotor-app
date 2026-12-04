@@ -1,19 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { Update } from "@tauri-apps/plugin-updater";
-import { IconCheck, IconDownload, IconRefresh } from "../icons";
-import { humanUpdateError } from "../errors";
-import {
-  checkForUpdate,
-  currentAppVersion,
-  installUpdate,
-  type UpdateProgress,
-} from "../updater";
-
-type CheckState =
-  | { kind: "checking" }
-  | { kind: "current" }
-  | { kind: "available"; update: Update }
-  | { kind: "error"; message: string };
+import { IconCheck, IconClock, IconDownload, IconRefresh } from "../icons";
+import { useUpdate } from "../UpdateProvider";
 
 function formatDate(value?: string) {
   if (!value) return null;
@@ -23,66 +9,23 @@ function formatDate(value?: string) {
 }
 
 export default function UpdateSection() {
-  const [version, setVersion] = useState("—");
-  const [state, setState] = useState<CheckState>({ kind: "checking" });
-  const [progress, setProgress] = useState<UpdateProgress | null>(null);
-  const [installing, setInstalling] = useState(false);
-  const updateRef = useRef<Update | null>(null);
-
-  const check = useCallback(async () => {
-    const previous = updateRef.current;
-    updateRef.current = null;
-    if (previous) await previous.close().catch(() => undefined);
-
-    setProgress(null);
-    setState({ kind: "checking" });
-    try {
-      const found = await checkForUpdate();
-      updateRef.current = found;
-      setState(found ? { kind: "available", update: found } : { kind: "current" });
-    } catch (err) {
-      setState({ kind: "error", message: humanUpdateError(err) });
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    currentAppVersion()
-      .then((value) => {
-        if (!cancelled) setVersion(value);
-      })
-      .catch(() => undefined);
-
-    const timer = window.setTimeout(() => {
-      if (!cancelled) void check();
-    }, 500);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      void updateRef.current?.close().catch(() => undefined);
-    };
-  }, [check]);
-
-  const install = async () => {
-    if (state.kind !== "available" || installing) return;
-    setInstalling(true);
-    setProgress({ phase: "downloading", downloaded: 0 });
-    try {
-      await installUpdate(state.update, setProgress);
-    } catch (err) {
-      setInstalling(false);
-      setState({
-        kind: "error",
-        message: humanUpdateError(err, "Pembaruan gagal dipasang. Coba lagi."),
-      });
-      setProgress(null);
-    }
-  };
-
-  const available = state.kind === "available" ? state.update : null;
+  const { currentVersion, phase, update, progress, error, check, install } = useUpdate();
+  const installing = phase === "installing";
+  const checking = phase === "checking";
+  const available = phase === "available" ? update : null;
   const releaseDate = formatDate(available?.date);
   const notes = available?.body?.trim();
+  const badge = installing
+    ? "Memasang"
+    : checking
+      ? "Memeriksa"
+      : available
+        ? "Tersedia"
+        : phase === "current"
+          ? "Terbaru"
+          : phase === "error"
+            ? "Gagal"
+            : "Siap";
 
   return (
     <section className="card card-pad update-card">
@@ -93,49 +36,48 @@ export default function UpdateSection() {
         <div className="update-heading">
           <h3 className="section-title">Pembaruan Aplikasi</h3>
           <p className="card-subtitle">
-            Versi terpasang <strong>v{version}</strong>. Periksa dan pasang pembaruan langsung dari aplikasi.
+            Versi terpasang <strong>v{currentVersion}</strong>. Periksa dan pasang pembaruan langsung dari aplikasi.
           </p>
         </div>
         <span
           className={`badge ${
-            state.kind === "available"
+            available
               ? "badge-brand"
-              : state.kind === "current"
+              : phase === "current"
                 ? "badge-success"
-                : state.kind === "error"
+                : phase === "error"
                   ? "badge-danger"
                   : "badge-neutral"
           }`}
         >
-          {installing
-            ? "Memasang"
-            : state.kind === "checking"
-              ? "Memeriksa"
-              : state.kind === "available"
-                ? "Tersedia"
-                : state.kind === "current"
-                  ? "Terbaru"
-                  : "Gagal"}
+          {badge}
         </span>
       </div>
 
-      {state.kind === "checking" ? (
+      {phase === "idle" ? (
+        <div className="update-status">
+          <IconClock size={16} />
+          <span>Pembaruan dicek otomatis saat aplikasi dibuka.</span>
+        </div>
+      ) : null}
+
+      {checking ? (
         <div className="update-status">
           <span className="spinner" aria-hidden="true" />
           <span>Menghubungi server pembaruan...</span>
         </div>
       ) : null}
 
-      {state.kind === "current" ? (
+      {phase === "current" ? (
         <div className="update-status update-status-ok">
           <IconCheck size={16} />
           <span>Aplikasi sudah menggunakan versi terbaru.</span>
         </div>
       ) : null}
 
-      {state.kind === "error" ? (
+      {phase === "error" ? (
         <div className="update-status update-status-error" role="alert">
-          <span>{state.message}</span>
+          <span>{error ?? "Pembaruan belum dapat diproses. Coba lagi."}</span>
         </div>
       ) : null}
 
@@ -179,9 +121,9 @@ export default function UpdateSection() {
       ) : null}
 
       <div className="update-actions">
-        <button type="button" className="btn btn-secondary" onClick={() => void check()} disabled={installing || state.kind === "checking"}>
-          {state.kind === "checking" ? <span className="spinner" /> : <IconRefresh size={15} />}
-          {state.kind === "checking" ? "Memeriksa..." : "Cek Pembaruan"}
+        <button type="button" className="btn btn-secondary" onClick={() => void check()} disabled={installing || checking}>
+          {checking ? <span className="spinner" /> : <IconRefresh size={15} />}
+          {checking ? "Memeriksa..." : "Cek Pembaruan"}
         </button>
         {available ? (
           <button type="button" className="btn btn-primary" onClick={() => void install()} disabled={installing}>

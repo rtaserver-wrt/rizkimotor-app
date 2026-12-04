@@ -5,6 +5,18 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-04
+
+### Ditambahkan
+
+- Pemeriksaan pembaruan otomatis saat aplikasi dibuka. Jika versi baru tersedia, dialog pembaruan muncul di halaman mana pun tanpa perlu membuka Pengaturan.
+- Dialog menampilkan versi terpasang, versi baru, tanggal rilis, dan catatan rilis lengkap. Tombol **Perbarui Sekarang** mengunduh serta memasang pembaruan langsung dari dialog, sedangkan **Nanti** menutupnya tanpa mengganggu pekerjaan.
+- Status pemeriksaan dan pemasangan dipakai bersama oleh dialog global dan Pengaturan > Pembaruan Aplikasi, sehingga tidak ada pemeriksaan ganda.
+
+### Diperbaiki
+
+- Dialog tidak dapat tertutup tanpa sengaja selama pembaruan sedang dipasang. Jika pemasangan gagal, tersedia aksi **Tutup** dan **Coba Lagi**.
+
 ## [0.2.4] - 2026-12-04
 
 ### Diperbaiki

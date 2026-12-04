@@ -1,0 +1,218 @@
+import type { ReactNode } from "react";
+import { IconAlert, IconCheck, IconDownload, IconRefresh } from "./icons";
+import { Modal } from "./ui";
+import { useUpdate } from "./UpdateProvider";
+
+const INLINE_TOKEN = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+
+function renderInline(text: string): ReactNode[] {
+  return text.split(INLINE_TOKEN).map((part, index) => {
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return <code key={index}>{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={index}>{part.slice(2, -2)}</strong>;
+    }
+    return part;
+  });
+}
+
+function ReleaseNotes({ body }: { body: string }) {
+  const blocks: ReactNode[] = [];
+  let list: string[] = [];
+
+  const flushList = () => {
+    if (list.length === 0) return;
+    blocks.push(
+      <ul key={`list-${blocks.length}`}>
+        {list.map((item, index) => (
+          <li key={index}>{renderInline(item)}</li>
+        ))}
+      </ul>,
+    );
+    list = [];
+  };
+
+  body.split(/\r?\n/).forEach((raw, index) => {
+    const line = raw.trim();
+    if (!line) {
+      flushList();
+      return;
+    }
+
+    const heading = line.match(/^#{2,4}\s+(.+)$/);
+    if (heading) {
+      flushList();
+      blocks.push(<h4 key={`heading-${index}`}>{renderInline(heading[1])}</h4>);
+      return;
+    }
+
+    if (/^[-*]\s+/.test(line)) {
+      list.push(line.replace(/^[-*]\s+/, ""));
+      return;
+    }
+
+    flushList();
+    blocks.push(<p key={`paragraph-${index}`}>{renderInline(line)}</p>);
+  });
+
+  flushList();
+
+  return <>{blocks}</>;
+}
+
+function releaseDate(value?: string) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" });
+}
+
+export default function GlobalUpdateDialog() {
+  const {
+    currentVersion,
+    phase,
+    update,
+    progress,
+    error,
+    dialogOpen,
+    check,
+    install,
+    dismiss,
+  } = useUpdate();
+
+  const installing = phase === "installing";
+  const notes = update?.body?.trim();
+  const date = releaseDate(update?.date);
+  const percent = progress?.percent ?? null;
+  const title = installing
+    ? "Memasang pembaruan"
+    : error
+      ? "Pembaruan gagal"
+      : "Pembaruan tersedia";
+  const subtitle = installing
+    ? "Aplikasi akan dimulai ulang otomatis setelah selesai."
+    : error
+      ? "Pembaruan belum dapat diselesaikan."
+      : "Versi baru siap dipasang di perangkat ini.";
+
+  return (
+    <Modal
+      open={dialogOpen}
+      title={title}
+      subtitle={subtitle}
+      onClose={dismiss}
+      dismissible={!installing}
+    >
+      {update ? (
+        <>
+          <div className="update-dialog-summary">
+            <div className="update-dialog-icon" aria-hidden="true">
+              <IconDownload size={20} />
+            </div>
+            <div className="update-dialog-copy">
+              <span className="update-label">Versi baru</span>
+              <strong className="update-dialog-version">v{update.version}</strong>
+              <span className="update-dialog-meta">
+                Terpasang v{currentVersion}
+                {date ? ` · Dirilis ${date}` : ""}
+              </span>
+            </div>
+            <span className="badge badge-brand">{installing ? "Memasang" : "Tersedia"}</span>
+          </div>
+
+          {notes ? (
+            <div className="update-dialog-notes">
+              <span className="update-label">Catatan rilis</span>
+              <div className="update-dialog-notes-body">
+                <ReleaseNotes body={notes} />
+              </div>
+            </div>
+          ) : (
+            <p className="small muted update-dialog-empty-note">
+              Catatan rilis untuk versi ini tidak tersedia.
+            </p>
+          )}
+        </>
+      ) : null}
+
+      {phase === "checking" ? (
+        <div className="update-status" aria-live="polite">
+          <span className="spinner" aria-hidden="true" />
+          <span>Menghubungi server pembaruan...</span>
+        </div>
+      ) : null}
+
+      {phase === "current" ? (
+        <div className="update-status update-status-ok" role="status">
+          <IconCheck size={16} />
+          <span>Aplikasi sudah menggunakan versi terbaru.</span>
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="update-status update-status-error" role="alert">
+          <IconAlert size={16} />
+          <span>{error}</span>
+        </div>
+      ) : null}
+
+      {installing ? (
+        <div className="update-progress-wrap" aria-live="polite">
+          <div className="update-progress-label">
+            <span>{progress?.phase === "installing" ? "Memasang pembaruan..." : "Mengunduh pembaruan..."}</span>
+            <span>{percent != null ? `${percent}%` : ""}</span>
+          </div>
+          <div
+            className={`update-progress ${percent == null ? "indeterminate" : ""}`}
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent ?? undefined}
+          >
+            <span style={percent != null ? { width: `${percent}%` } : undefined} />
+          </div>
+          <p className="small muted update-progress-note">
+            Jangan tutup aplikasi selama pembaruan dipasang.
+          </p>
+        </div>
+      ) : null}
+
+      <div className="update-actions update-dialog-actions">
+        {installing ? (
+          <>
+            <button type="button" className="btn btn-secondary" disabled>
+              Nanti
+            </button>
+            <button type="button" className="btn btn-primary" disabled>
+              <span className="spinner" aria-hidden="true" />
+              Memasang...
+            </button>
+          </>
+        ) : update ? (
+          <>
+            <button type="button" className="btn btn-secondary" onClick={dismiss} data-modal-initial>
+              Nanti
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => void install()}>
+              <IconDownload size={15} />
+              Perbarui Sekarang
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-secondary" onClick={dismiss} data-modal-initial>
+              Tutup
+            </button>
+            {phase === "error" ? (
+              <button type="button" className="btn btn-primary" onClick={() => void check({ openDialog: true })}>
+                <IconRefresh size={15} />
+                Coba Lagi
+              </button>
+            ) : null}
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}

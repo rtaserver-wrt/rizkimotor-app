@@ -98,6 +98,7 @@ export function Modal({
   onClose,
   children,
   wide = false,
+  dismissible = true,
 }: {
   open: boolean;
   title: string;
@@ -105,10 +106,13 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  dismissible?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const dismissibleRef = useRef(dismissible);
+  dismissibleRef.current = dismissible;
 
   useEffect(() => {
     if (!open) return;
@@ -136,7 +140,7 @@ export function Modal({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onCloseRef.current();
+        if (dismissibleRef.current) onCloseRef.current();
         return;
       }
       if (event.key !== "Tab" || !dialogRef.current) return;
@@ -169,7 +173,13 @@ export function Modal({
 
   if (!open) return null;
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={() => {
+        if (dismissibleRef.current) onCloseRef.current();
+      }}
+    >
       <div
         ref={dialogRef}
         className={`modal ${wide ? "modal-wide" : ""}`}
@@ -184,9 +194,11 @@ export function Modal({
             <h2>{title}</h2>
             {subtitle ? <p className="modal-subtitle">{subtitle}</p> : null}
           </div>
-          <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Tutup">
-            <IconX size={16} />
-          </button>
+          {dismissible ? (
+            <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Tutup">
+              <IconX size={16} />
+            </button>
+          ) : null}
         </div>
         <div className="modal-body">{children}</div>
       </div>
