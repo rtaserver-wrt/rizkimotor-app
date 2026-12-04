@@ -5,6 +5,21 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-04
+
+### Diperbaiki
+
+- POS di layar sempit kini memakai bilah keranjang tetap di bawah beserta panel keranjang geser (bottom sheet), sehingga ringkasan belanja dan tombol checkout tidak lagi tenggelam di bawah daftar produk.
+- Tabel Produk, Pelanggan, Transaksi, Utang Piutang, Pengguna, dan Cetak Barcode berubah menjadi kartu berlabel di layar kecil; informasi tidak lagi terpotong dan tidak perlu digeser ke samping.
+- Hero dan pratinjau barcode tidak lagi terpotong di layar sempit, dan kolom stok seperti `24 / 5` tetap tampil dalam satu baris.
+- Menu samping mobile kini tampil di atas keranjang, item menu yang aktif otomatis terlihat, dan bilah kategori POS bisa digeser tanpa scrollbar yang mengganggu.
+- Ringkasan dashboard tidak lagi meluber ke samping pada lebar layar 360-390 px.
+
+### Diubah
+
+- Tombol aksi pada kartu tabel dibuat selebar kartu agar lebih mudah disentuh di perangkat sentuh.
+- Tampilan desktop dipertahankan; penyesuaian kartu hanya aktif pada layar di bawah 820 px.
+
 ## [0.2.3] - 2026-12-04
 
 ### Diperbaiki
