@@ -126,7 +126,7 @@ export default function TransactionsPage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="data-table transactions-table">
+            <table className="data-table transactions-table responsive-table">
               <thead>
                 <tr>
                   <th>Invoice</th>
@@ -141,15 +141,15 @@ export default function TransactionsPage() {
               <tbody>
                 {rows.map((sale) => (
                   <tr key={sale.id} onClick={() => openDetail(sale.id)} style={{ cursor: "pointer" }}>
-                    <td className="mono"><button type="button" className="row-link" onClick={() => openDetail(sale.id)}>{sale.invoice}</button></td>
-                    <td className="nowrap small">{formatDateTime(sale.createdAt)}</td>
-                    <td>{sale.cashierName}</td>
-                    <td>{sale.customerName ?? <span className="muted">-</span>}</td>
-                    <td>
+                    <td className="mono cell-primary"><button type="button" className="row-link" onClick={() => openDetail(sale.id)}>{sale.invoice}</button></td>
+                    <td className="nowrap small" data-label="Waktu">{formatDateTime(sale.createdAt)}</td>
+                    <td data-label="Kasir">{sale.cashierName}</td>
+                    <td data-label="Pelanggan">{sale.customerName ?? <span className="muted">-</span>}</td>
+                    <td data-label="Metode">
                       <span className={`method-tag method-${sale.method}`}>{PAYMENT_LABEL[sale.method]}</span>
                     </td>
-                    <td className="num">{sale.itemCount}</td>
-                    <td className="num nowrap">{formatRupiah(sale.total)}</td>
+                    <td className="num" data-label="Item">{sale.itemCount}</td>
+                    <td className="num nowrap" data-label="Total">{formatRupiah(sale.total)}</td>
                   </tr>
                 ))}
               </tbody>

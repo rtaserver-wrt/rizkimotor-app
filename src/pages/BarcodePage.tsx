@@ -116,7 +116,7 @@ export default function BarcodePage() {
 
       {preview ? (
         <section className="barcode-hero">
-          <Barcode128 value={preview.code} height={70} />
+          <Barcode128 value={preview.code} height={70} showText={false} />
           <div style={{ minWidth: 0 }}>
             <p className="badge badge-brand">{preview.code}</p>
             <h2 style={{ marginTop: "0.35rem" }}>{preview.name}</h2>
@@ -189,7 +189,7 @@ export default function BarcodePage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="data-table barcode-table">
+            <table className="data-table barcode-table responsive-table">
               <thead>
                 <tr>
                   <th style={{ width: 80 }}>Cetak</th>
@@ -206,7 +206,7 @@ export default function BarcodePage() {
                   const qty = selected[product.id] ?? 0;
                   return (
                     <tr key={product.id} onClick={() => setPreviewId(product.id)} style={{ cursor: "pointer" }}>
-                      <td onClick={(event) => event.stopPropagation()}>
+                      <td data-label="Cetak" onClick={(event) => event.stopPropagation()}>
                         <input
                           type="checkbox"
                           checked={qty > 0}
@@ -215,23 +215,23 @@ export default function BarcodePage() {
                           style={{ width: 16, height: 16, accentColor: "var(--primary)" }}
                         />
                       </td>
-                        <td>
+                      <td className="cell-primary">
                         <button type="button" className="row-link" onClick={(event) => { event.stopPropagation(); setPreviewId(product.id); }}>
                         {product.name}
                         </button>
                         <p className="small muted">{product.code}</p>
                         {product.secondName ? <p className="small muted">{product.secondName}</p> : null}
                       </td>
-                      <td><Barcode128 value={product.code} height={22} showText={false} className="barcode-mini" /></td>
-                      <td className="num nowrap">{formatRupiah(product.sellPrice)}</td>
-                      <td>
+                      <td data-label="Barcode"><Barcode128 value={product.code} height={22} showText={false} className="barcode-mini" /></td>
+                      <td className="num nowrap" data-label="Harga">{formatRupiah(product.sellPrice)}</td>
+                      <td data-label="Kode harga">
                         <div className="price-codes">
                           <PriceCodeChip label="Normal" code={priceCodeOrDash(product.sellPrice)} />
                           <PriceCodeChip label="Reseller" code={priceCodeOrDash(product.resellerPrice)} />
                         </div>
                       </td>
-                      <td className="num">{product.stock}</td>
-                      <td onClick={(event) => event.stopPropagation()}>
+                      <td className="num" data-label="Stok">{product.stock}</td>
+                      <td className="qty-cell" data-label="Jumlah" onClick={(event) => event.stopPropagation()}>
                         <input
                           className="input"
                           inputMode="numeric"

@@ -148,7 +148,7 @@ export default function DebtsPage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="data-table debts-table">
+            <table className="data-table debts-table responsive-table">
               <thead>
                 <tr>
                   <th>Invoice</th>
@@ -166,21 +166,21 @@ export default function DebtsPage() {
                   const remaining = debt.amount - debt.paid;
                   return (
                     <tr key={debt.id}>
-                      <td>
+                      <td className="cell-primary">
                         <button type="button" className="card-link mono" onClick={() => setDetail(debt)}>
                           {debt.invoice}
                         </button>
                       </td>
-                      <td>
+                      <td data-label="Pelanggan">
                         <p style={{ fontWeight: 600 }}>{debt.customerName}</p>
                         <p className="small muted">{debt.customerPhone ?? "-"}</p>
                       </td>
-                      <td className="num">{formatRupiah(debt.amount)}</td>
-                      <td className="num">{formatRupiah(debt.paid)}</td>
-                      <td className="num" style={{ fontWeight: 600, color: remaining > 0 ? "var(--amber)" : "var(--green)" }}>
+                      <td className="num" data-label="Total utang">{formatRupiah(debt.amount)}</td>
+                      <td className="num" data-label="Dibayar">{formatRupiah(debt.paid)}</td>
+                      <td className="num" data-label="Sisa" style={{ fontWeight: 600, color: remaining > 0 ? "var(--amber)" : "var(--green)" }}>
                         {formatRupiah(remaining)}
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <span
                           className={`badge ${
                             debt.status === "PAID"
@@ -193,7 +193,7 @@ export default function DebtsPage() {
                           {DEBT_STATUS_LABEL[debt.status]}
                         </span>
                       </td>
-                      <td className="num nowrap small">{formatDate(debt.createdAt)}</td>
+                      <td className="num nowrap small" data-label="Tanggal">{formatDate(debt.createdAt)}</td>
                       <td className="actions">
                         <button
                           type="button"

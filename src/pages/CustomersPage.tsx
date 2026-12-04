@@ -148,7 +148,7 @@ export default function CustomersPage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="data-table customers-table">
+            <table className="data-table customers-table responsive-table">
               <thead>
                 <tr>
                   <th>Nama</th>
@@ -163,7 +163,7 @@ export default function CustomersPage() {
               <tbody>
                 {rows.map((customer) => (
                   <tr key={customer.id}>
-                    <td>
+                    <td className="cell-primary">
                       <div className="product-name-cell">
                         <div className="avatar">{customer.name.slice(0, 1).toUpperCase()}</div>
                         <div>
@@ -172,17 +172,17 @@ export default function CustomersPage() {
                         </div>
                       </div>
                     </td>
-                    <td className="nowrap">{customer.phone ?? <span className="muted">-</span>}</td>
-                    <td className="small">{customer.address || <span className="muted">-</span>}</td>
-                    <td className="num">{customer.transactionCount}</td>
-                    <td className="num">
+                    <td className="nowrap" data-label="Telepon">{customer.phone ?? <span className="muted">-</span>}</td>
+                    <td className="small cell-wrap" data-label="Alamat">{customer.address || <span className="muted">-</span>}</td>
+                    <td className="num" data-label="Transaksi">{customer.transactionCount}</td>
+                    <td className="num" data-label="Utang">
                       {customer.totalDebt > 0 ? (
                         <span className="text-amber" style={{ fontWeight: 600 }}>{formatRupiah(customer.totalDebt)}</span>
                       ) : (
                         <span className="muted">-</span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Status">
                       {customer.active ? (
                         <span className="badge badge-success">Aktif</span>
                       ) : (

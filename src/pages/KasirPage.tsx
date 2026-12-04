@@ -52,6 +52,7 @@ export default function KasirPage() {
   const [discount, setDiscount] = useState("0");
   const [showPayment, setShowPayment] = useState(false);
   const [showManual, setShowManual] = useState(false);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [manual, setManual] = useState<ManualForm>({ name: "", price: "", qty: "1" });
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<Sale | null>(null);
@@ -196,7 +197,12 @@ export default function KasirPage() {
 
   const openPayment = useCallback(() => {
     if (cart.length === 0) return;
+    setMobileCartOpen(false);
     setShowPayment(true);
+  }, [cart.length]);
+
+  useEffect(() => {
+    if (cart.length === 0) setMobileCartOpen(false);
   }, [cart.length]);
 
   useEffect(() => {
@@ -212,12 +218,13 @@ export default function KasirPage() {
         openPayment();
       }
       if (event.key === "Escape" && !showPayment && !showManual) {
-        setSearch("");
+        if (mobileCartOpen) setMobileCartOpen(false);
+        else setSearch("");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openPayment, receipt, showManual, showPayment]);
+  }, [mobileCartOpen, openPayment, receipt, showManual, showPayment]);
 
   async function checkout(payload: {
     amount: number;
@@ -290,7 +297,7 @@ export default function KasirPage() {
           </button>
         </div>
 
-        <div className="filter-pills" style={{ alignSelf: "flex-start", maxWidth: "100%", overflowX: "auto" }}>
+        <div className="filter-pills pos-categories">
           <button type="button" className={category === "all" ? "active" : ""} onClick={() => setCategory("all")}>
             Semua
           </button>
@@ -354,7 +361,11 @@ export default function KasirPage() {
         </div>
       </section>
 
-      <aside className="cart-panel" aria-label="Keranjang">
+      {mobileCartOpen ? (
+        <div className="mobile-cart-backdrop" onClick={() => setMobileCartOpen(false)} aria-hidden="true" />
+      ) : null}
+
+      <aside id="cart-panel" className={`cart-panel ${mobileCartOpen ? "mobile-open" : ""}`} aria-label="Keranjang">
         <div className="cart-head">
           <IconCart size={15} />
           <h2>Keranjang</h2>
@@ -371,6 +382,14 @@ export default function KasirPage() {
               <IconTrash size={14} />
             </button>
           ) : null}
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon btn-sm cart-mobile-close"
+            onClick={() => setMobileCartOpen(false)}
+            aria-label="Tutup keranjang"
+          >
+            <IconX size={15} />
+          </button>
         </div>
         <div className="cart-list">
           {cart.length === 0 ? (
@@ -441,6 +460,24 @@ export default function KasirPage() {
           </button>
         </div>
       </aside>
+
+      {cart.length > 0 ? (
+        <div className="mobile-cart-bar">
+          <div className="mobile-cart-summary">
+            <span>Keranjang · {cart.reduce((sum, entry) => sum + entry.qty, 0)} item</span>
+            <strong>{formatRupiah(total)}</strong>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setMobileCartOpen(true)}
+            aria-controls="cart-panel"
+            aria-expanded={mobileCartOpen}
+          >
+            <IconCart size={15} /> Lihat keranjang
+          </button>
+        </div>
+      ) : null}
 
       <PaymentModal
         open={showPayment}

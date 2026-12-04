@@ -130,7 +130,7 @@ export default function UsersPage({ currentUserId }: { currentUserId: number }) 
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table responsive-table">
               <thead>
                 <tr>
                   <th>Nama</th>
@@ -143,7 +143,7 @@ export default function UsersPage({ currentUserId }: { currentUserId: number }) 
               <tbody>
                 {users.map((user) => (
                   <tr key={user.id}>
-                    <td>
+                    <td className="cell-primary">
                       <div className="product-name-cell">
                         <div className="avatar">
                   {user.avatar ? <img src={user.avatar} alt="" /> : user.name.slice(0, 1).toUpperCase()}
@@ -154,13 +154,13 @@ export default function UsersPage({ currentUserId }: { currentUserId: number }) 
                         </div>
                       </div>
                     </td>
-                    <td>{user.username}</td>
-                    <td>
+                    <td data-label="Username">{user.username}</td>
+                    <td data-label="Role">
                       <span className={`badge ${user.role === "owner" ? "badge-brand" : user.role === "admin" ? "badge-warning" : "badge-neutral"}`}>
                         {ROLE_LABEL[user.role]}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Status">
                       {user.active ? <span className="badge badge-success">Aktif</span> : <span className="badge badge-danger">Nonaktif</span>}
                     </td>
                     <td className="actions">

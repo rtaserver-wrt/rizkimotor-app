@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { modulesFor, ROLE_LABEL, type AuthUser, type ModuleKey } from "../auth";
 import { ICONS, IconLogout, IconMenu, IconX } from "../icons";
 import logo from "../assets/logo.png";
@@ -45,7 +45,8 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
   const [active, setActive] = useState<ModuleKey>(modules[0].key);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
- 
+  const navRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     if (!modules.some((module) => module.key === active)) {
       setActive(modules[0].key);
@@ -63,6 +64,27 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
     .slice(0, 2)
     .join("")
     .toUpperCase();
+
+  useEffect(() => {
+    const nav = navRef.current;
+    const item = nav?.querySelector<HTMLElement>(".nav-item.active");
+    if (!nav || !item) return;
+    const navRect = nav.getBoundingClientRect();
+    const itemRect = item.getBoundingClientRect();
+    const overflowBottom = itemRect.bottom - navRect.bottom;
+    const overflowTop = navRect.top - itemRect.top;
+    if (overflowBottom > 0) nav.scrollTop += overflowBottom + 8;
+    else if (overflowTop > 0) nav.scrollTop -= overflowTop + 8;
+  }, [active, menuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
 
   const activeLabel = modules.find((module) => module.key === active)?.label ?? "";
 
@@ -103,7 +125,7 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
   })();
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${menuOpen ? "menu-open" : ""}`}>
       <a className="skip-link" href="#konten-utama">Lewati ke konten</a>
       {menuOpen ? (
         <div
@@ -112,7 +134,7 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
           aria-hidden="true"
         />
       ) : null}
-      <aside className={`sidebar ${menuOpen ? "open" : ""}`} aria-label="Menu utama">
+      <aside id="app-sidebar" className={`sidebar ${menuOpen ? "open" : ""}`} aria-label="Menu utama">
         <div className="sidebar-head">
           <img className="brand-logo" src={logo} alt="Rizki Motor" />
           <div className="brand-text">
@@ -129,7 +151,7 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
           </button>
         </div>
 
-        <nav className="nav-list" aria-label="Navigasi modul">
+        <nav className="nav-list" aria-label="Navigasi modul" ref={navRef}>
           {groupedModules.map((group) => (
             <div className="nav-group" key={group.label}>
               <p className="nav-group-label">{group.label}</p>
@@ -178,7 +200,14 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
 
       <div className="content">
         <div className="mobile-bar">
-          <button type="button" className="btn btn-ghost btn-icon" onClick={() => setMenuOpen(true)} aria-label="Buka menu">
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Buka menu"
+            aria-expanded={menuOpen}
+            aria-controls="app-sidebar"
+          >
             <IconMenu size={18} />
           </button>
           <img className="brand-logo brand-logo-sm" src={logo} alt="" />

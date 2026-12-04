@@ -354,7 +354,7 @@ export default function ProductsPage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="data-table product-table">
+            <table className="data-table product-table responsive-table">
               <thead>
                 <tr>
                   <th>Produk</th>
@@ -371,7 +371,7 @@ export default function ProductsPage() {
                   const level = stockLevel(product);
                   return (
                     <tr key={product.id}>
-                      <td>
+                      <td className="cell-primary">
                         <div className="product-name-cell">
                           {product.image ? (
                             <img className="thumb" src={product.image} alt="" />
@@ -385,16 +385,18 @@ export default function ProductsPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="category-cell" title={productCategoryPath(product)}>{productCategoryPath(product)}</td>
-                      <td className="num nowrap strong">{formatRupiah(product.sellPrice)}</td>
-                      <td className="num nowrap">
+                      <td className="category-cell" data-label="Kategori" title={productCategoryPath(product)}>{productCategoryPath(product)}</td>
+                      <td className="num nowrap strong" data-label="Harga jual">{formatRupiah(product.sellPrice)}</td>
+                      <td className="num nowrap" data-label="Reseller">
                         {product.resellerPrice != null ? formatRupiah(product.resellerPrice) : <span className="muted">-</span>}
                       </td>
-                      <td className="num nowrap">
-                        <span className={`stock-pill stock-${level}`}>{product.stock}</span>
-                        <span className="stock-min">/ {product.minStock}</span>
+                      <td className="num nowrap" data-label="Stok">
+                        <span className="stock-value">
+                          <span className={`stock-pill stock-${level}`}>{product.stock}</span>
+                          <span className="stock-min">/ {product.minStock}</span>
+                        </span>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         {!product.active ? (
                           <span className="badge badge-neutral">Nonaktif</span>
                         ) : level === "habis" ? (
