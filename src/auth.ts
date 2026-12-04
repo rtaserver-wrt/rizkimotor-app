@@ -43,6 +43,7 @@ export type ModuleKey =
   | "produk"
   | "kategori"
   | "barcode"
+  | "shopping"
   | "transaksi"
   | "laporan"
   | "pelanggan"
@@ -63,6 +64,7 @@ export type IconName =
   | "package"
   | "tag"
   | "barcode"
+  | "shopping"
   | "receipt"
   | "users"
   | "customer"
@@ -77,6 +79,7 @@ export const MODULES: Module[] = [
   { key: "produk", label: "Produk", icon: "package", roles: ["owner", "admin"] },
   { key: "kategori", label: "Kategori", icon: "tag", roles: ["owner", "admin"] },
   { key: "barcode", label: "Cetak Barcode", icon: "barcode", roles: ["owner", "admin"] },
+  { key: "shopping", label: "Daftar Belanja", icon: "shopping", roles: ["owner", "admin"] },
   { key: "transaksi", label: "Transaksi", icon: "receipt", roles: ["owner", "admin", "pegawai"] },
   { key: "laporan", label: "Laporan", icon: "chart", roles: ["owner", "admin"] },
   { key: "pelanggan", label: "Pelanggan", icon: "customer", roles: ["owner", "admin"] },

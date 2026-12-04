@@ -3,6 +3,7 @@ mod customers;
 mod debts;
 mod printer;
 mod products;
+mod purchases;
 mod reports;
 mod sales;
 mod settings;
@@ -56,6 +57,12 @@ pub fn run() {
             sales::today_summary,
             sales::dashboard_stats,
             sales::print_receipt,
+            purchases::list_purchase_orders,
+            purchases::get_purchase_order,
+            purchases::save_purchase_order,
+            purchases::mark_purchase_ordered,
+            purchases::receive_purchase_order,
+            purchases::delete_purchase_order,
             reports::sales_report,
             reports::sales_report_rows,
             reports::save_report_csv,

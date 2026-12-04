@@ -21,6 +21,7 @@ Build rilis **belum ditandatangani** (unsigned). Tidak ada sertifikat code signi
 - Dashboard: ringkasan pendapatan, grafik penjualan 7 hari, stok menipis, produk terlaris, dan transaksi terakhir.
 - POS/Kasir: pencarian nama/kode, filter kategori, harga normal & reseller, item manual, diskon, pembayaran tunai/QRIS/transfer/kartu, serta utang pelanggan.
 - Produk: CRUD, gambar, stok minimum, penyesuaian stok, riwayat pergerakan stok, dan kode otomatis `RM-0001` bila SKU dikosongkan.
+- **Daftar Belanja / Surat Pesanan supplier**: menambahkan barang yang habis atau menipis (otomatis dari stok minimum) maupun barang manual, mengatur jumlah dan harga estimasi, menyimpan draft, menandai sudah dipesan, menerima barang untuk menambah stok, serta mencetak surat pesanan A4/PDF dengan identitas supplier dan kolom tanda tangan.
 - Kategori dua tingkat (kategori & sub-kategori) beserta jumlah produk.
 - Cetak barcode Code128 dan label barcode; opsi cetak harga normal (Rp) dan/atau kode harga normal/reseller (A=0 sampai J=9; deretan nol disingkat, mis. 100000 menjadi BA5).
 - Transaksi: filter tanggal/pencarian, detail struk, cetak ulang.
@@ -39,6 +40,7 @@ Build rilis **belum ditandatangani** (unsigned). Tidak ada sertifikat code signi
 | Dashboard, POS/Kasir, Transaksi | ✅ | ✅ | ✅ |
 | Laporan penjualan | ✅ | ✅ | — |
 | Produk, Kategori, Cetak Barcode | ✅ | ✅ | — |
+| Daftar Belanja / Surat Pesanan | ✅ | ✅ | — |
 | Pelanggan, Utang Piutang | ✅ | ✅ | — |
 | Pengguna | ✅ | — | — |
 | Pengaturan | ✅ | ✅ | ✅ (ganti password saja) |
@@ -187,12 +189,13 @@ CI [`.github/workflows/ci.yml`](.github/workflows/ci.yml) menjalankan pemeriksaa
 
 ```
 src/                    Antarmuka React
-  pages/                Halaman: DashboardHome, POS, Transaksi, Laporan, dll.
+  pages/                Halaman: DashboardHome, POS, Transaksi, Laporan, Daftar Belanja, dll.
   auth.ts, sales.ts     Tipe, API, dan aturan hak akses
+  purchases.ts          Tipe, API, dan cetak surat pesanan A4
   reports.ts            Periode laporan, CSV, dan cetak A4
   devMock.ts            Data tiruan saat `npm run dev` di browser
 src-tauri/
-  src/*.rs              Perintah Tauri (auth, products, sales, debts, reports, printer, settings)
+  src/*.rs              Perintah Tauri (auth, products, sales, purchases, debts, reports, printer, settings)
   migrations            Dibangun di masing-masing modul via `init_schema`
 scripts/
   release-notes.mjs     Membuat catatan rilis dari CHANGELOG.md

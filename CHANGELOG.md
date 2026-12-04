@@ -5,6 +5,13 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Ditambahkan
+
+- **Daftar Belanja / Surat Pesanan supplier**: barang yang habis atau menipis otomatis muncul di daftar saran, bisa ditambah satu per satu atau sekaligus, ditambah barang manual, diatur jumlah serta harga estimasinya, lalu disimpan sebagai draft.
+- Surat pesanan A4/PDF berisi identitas toko, supplier, nomor pesanan, tanggal, daftar barang, total estimasi, catatan, dan kolom tanda tangan.
+- Riwayat daftar belanja dengan status **Draft**, **Dipesan**, dan **Diterima**; aksi buka, cetak ulang, tandai dipesan, terima barang, dan hapus.
+- Menerima barang dari daftar belanja otomatis menambah stok produk terkait dan mencatat pergerakan stok. Barang manual tidak mengubah stok katalog.
+
 ## [0.2.2] - 2026-12-03
 
 ### Diperbaiki

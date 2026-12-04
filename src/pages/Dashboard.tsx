@@ -8,6 +8,7 @@ import KasirPage from "./KasirPage";
 import ProductsPage from "./ProductsPage";
 import CategoriesPage from "./CategoriesPage";
 import BarcodePage from "./BarcodePage";
+import PurchasesPage from "./PurchasesPage";
 import TransactionsPage from "./TransactionsPage";
 import ReportsPage from "./ReportsPage";
 import CustomersPage from "./CustomersPage";
@@ -32,11 +33,12 @@ const NAV_GROUP: Record<ModuleKey, string> = {
   produk: "Katalog",
   kategori: "Katalog",
   barcode: "Katalog",
+  shopping: "Pembelian",
   pengguna: "Sistem",
   pengaturan: "Sistem",
 };
 
-const NAV_GROUP_ORDER = ["Utama", "Penjualan", "Katalog", "Sistem"];
+const NAV_GROUP_ORDER = ["Utama", "Penjualan", "Pembelian", "Katalog", "Sistem"];
 
 export default function Dashboard({ user, onLogout, onUserChange }: Props) {
   const modules = modulesFor(user.role);
@@ -81,6 +83,8 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
         return <CategoriesPage />;
       case "barcode":
         return <BarcodePage />;
+      case "shopping":
+        return <PurchasesPage />;
       case "transaksi":
         return <TransactionsPage />;
       case "laporan":

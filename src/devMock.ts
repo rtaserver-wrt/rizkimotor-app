@@ -83,6 +83,39 @@ const settings: any = {
  receiptLogo: true,
 };
 
+let purchaseOrders: any[] = [
+  {
+    id: 1,
+    number: "PO-20261203-0001",
+    supplierName: "CV Sumber Jaya",
+    supplierPhone: "0812-3456-7890",
+    supplierAddress: "Jl. Raya Parts No. 12, Bandung",
+    orderDate: "2026-12-03",
+    note: "Mohon dikirim sebelum akhir minggu.",
+    status: "ORDERED",
+    total: 207000,
+    createdAt: "2026-12-03 09:10:00",
+    updatedAt: "2026-12-03 09:15:00",
+    receivedAt: null,
+    items: [
+      { productId: 2, code: "SPR-002", name: "Filter Udara Vario 125", qty: 5, costPrice: 27000, lineTotal: 135000 },
+      { productId: 4, code: "SPR-003", name: "Busi NGK CPR9EA-9", qty: 4, costPrice: 18000, lineTotal: 72000 },
+    ],
+  },
+];
+let nextPurchaseId = 2;
+
+const purchaseSummary = (order: any) => ({
+  id: order.id,
+  number: order.number,
+  supplierName: order.supplierName,
+  orderDate: order.orderDate,
+  status: order.status,
+  total: order.total,
+  createdAt: order.createdAt,
+  itemCount: order.items.length,
+});
+
 const stats = {
   todayRevenue: 625000,
   todayCount: 4,
@@ -204,6 +237,97 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
         { id: 2, productId: a.productId, delta: -2, note: "Penjualan INV-20261202-0004", userName: "Rizki", createdAt: "2026-12-02 14:12:00" },
         { id: 1, productId: a.productId, delta: 10, note: "Stok awal", userName: "Rizki", createdAt: "2026-11-20 09:00:00" },
       ];
+
+    case "list_purchase_orders": {
+      const q = String(a.search ?? "").toLowerCase();
+      return purchaseOrders
+        .filter((order) => !q || order.number.toLowerCase().includes(q) || order.supplierName.toLowerCase().includes(q) || order.note.toLowerCase().includes(q))
+        .map(purchaseSummary);
+    }
+    case "get_purchase_order": {
+      const order = purchaseOrders.find((item) => item.id === a.id);
+      if (!order) throw new Error("Daftar belanja tidak ditemukan.");
+      return order;
+    }
+    case "save_purchase_order": {
+      const input = a.input;
+      const items = (input.items ?? []).map((line: any) => {
+        const product = products.find((item) => item.id === line.productId);
+        const costPrice = Number(line.costPrice ?? product?.costPrice ?? 0);
+        return {
+          productId: product?.id ?? null,
+          code: product?.code ?? line.code ?? "",
+          name: product?.name ?? line.name ?? "",
+          qty: Number(line.qty),
+          costPrice,
+          lineTotal: costPrice * Number(line.qty),
+        };
+      });
+      const total = items.reduce((sum: number, line: any) => sum + line.lineTotal, 0);
+      const now = "2026-12-03 10:00:00";
+      if (a.id) {
+        const order = purchaseOrders.find((item) => item.id === a.id);
+        if (!order) throw new Error("Daftar belanja tidak ditemukan.");
+        if (order.status === "RECEIVED") throw new Error("Daftar belanja yang sudah diterima tidak dapat diubah.");
+        Object.assign(order, {
+          supplierName: input.supplierName,
+          supplierPhone: input.supplierPhone,
+          supplierAddress: input.supplierAddress,
+          orderDate: input.orderDate || "2026-12-03",
+          note: input.note,
+          total,
+          items,
+          updatedAt: now,
+        });
+        return order;
+      }
+      const id = nextPurchaseId++;
+      const order = {
+        id,
+        number: `PO-20261203-${String(id).padStart(4, "0")}`,
+        supplierName: input.supplierName,
+        supplierPhone: input.supplierPhone,
+        supplierAddress: input.supplierAddress,
+        orderDate: input.orderDate || "2026-12-03",
+        note: input.note,
+        status: "DRAFT",
+        total,
+        createdAt: now,
+        updatedAt: now,
+        receivedAt: null,
+        items,
+      };
+      purchaseOrders.unshift(order);
+      return order;
+    }
+    case "mark_purchase_ordered": {
+      const order = purchaseOrders.find((item) => item.id === a.id);
+      if (!order) throw new Error("Daftar belanja tidak ditemukan.");
+      if (order.status === "RECEIVED") throw new Error("Daftar belanja ini sudah diterima.");
+      order.status = "ORDERED";
+      order.updatedAt = "2026-12-03 10:05:00";
+      return order;
+    }
+    case "receive_purchase_order": {
+      const order = purchaseOrders.find((item) => item.id === a.id);
+      if (!order) throw new Error("Daftar belanja tidak ditemukan.");
+      if (order.status === "RECEIVED") throw new Error("Daftar belanja ini sudah diterima.");
+      for (const line of order.items) {
+        const product = products.find((item) => item.id === line.productId);
+        if (product) product.stock += line.qty;
+      }
+      order.status = "RECEIVED";
+      order.receivedAt = "2026-12-03 13:30:00";
+      order.updatedAt = "2026-12-03 13:30:00";
+      return order;
+    }
+    case "delete_purchase_order": {
+      const order = purchaseOrders.find((item) => item.id === a.id);
+      if (!order) throw new Error("Daftar belanja tidak ditemukan.");
+      if (order.status === "RECEIVED") throw new Error("Daftar belanja yang sudah diterima tidak dapat dihapus.");
+      purchaseOrders = purchaseOrders.filter((item) => item.id !== a.id);
+      return null;
+    }
 
     case "list_categories": return categories;
     case "list_categories_with_counts":

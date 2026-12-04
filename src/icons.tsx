@@ -263,6 +263,7 @@ export const ICONS: Record<IconName, (p: Props) => ReactElement> = {
   package: IconPackage,
   tag: IconTag,
   barcode: IconBarcode,
+  shopping: IconPackagePlus,
   receipt: IconReceipt,
   users: IconUsers,
   customer: IconCustomer,

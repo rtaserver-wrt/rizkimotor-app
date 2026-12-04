@@ -8,6 +8,7 @@ import { humanError } from "../errors";
 import {
   IconArrowRight,
   IconPackage,
+  IconPackagePlus,
   IconReceipt,
   IconTrend,
 } from "../icons";
@@ -256,6 +257,13 @@ export default function DashboardHome({ onNavigate }: { onNavigate: (key: Module
                     ))}
                   </div>
                 )}
+                {stats.lowStock.length > 0 ? (
+                  <div className="card-pad" style={{ paddingTop: 0 }}>
+                    <button type="button" className="btn btn-soft btn-sm btn-block" onClick={() => onNavigate("shopping")}>
+                      <IconPackagePlus size={14} /> Buat Daftar Belanja
+                    </button>
+                  </div>
+                ) : null}
               </section>
 
               <section className="card top-products-card">

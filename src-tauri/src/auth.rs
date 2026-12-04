@@ -83,6 +83,7 @@ impl AppState {
         crate::customers::init_schema(&conn)?;
         crate::debts::init_schema(&conn)?;
         crate::sales::init_schema(&conn)?;
+        crate::purchases::init_schema(&conn)?;
         Ok(AppState {
             db: Mutex::new(conn),
             session: Mutex::new(None),
