@@ -82,19 +82,28 @@ export default function GlobalUpdateDialog() {
   } = useUpdate();
 
   const installing = phase === "installing";
+  const checking = phase === "checking";
   const notes = update?.body?.trim();
   const date = releaseDate(update?.date);
   const percent = progress?.percent ?? null;
   const title = installing
     ? "Memasang pembaruan"
-    : error
-      ? "Pembaruan gagal"
-      : "Pembaruan tersedia";
+    : checking
+      ? "Memeriksa pembaruan"
+      : error
+        ? "Pembaruan gagal"
+        : update
+          ? "Pembaruan tersedia"
+          : "Aplikasi sudah terbaru";
   const subtitle = installing
     ? "Aplikasi akan dimulai ulang otomatis setelah selesai."
-    : error
-      ? "Pembaruan belum dapat diselesaikan."
-      : "Versi baru siap dipasang di perangkat ini.";
+    : checking
+      ? "Menghubungi server pembaruan..."
+      : error
+        ? "Pembaruan belum dapat diselesaikan."
+        : update
+          ? "Versi baru siap dipasang di perangkat ini."
+          : `Versi terpasang v${currentVersion} sudah yang terbaru.`;
 
   return (
     <Modal
@@ -136,7 +145,7 @@ export default function GlobalUpdateDialog() {
         </>
       ) : null}
 
-      {phase === "checking" ? (
+      {checking ? (
         <div className="update-status" aria-live="polite">
           <span className="spinner" aria-hidden="true" />
           <span>Menghubungi server pembaruan...</span>
