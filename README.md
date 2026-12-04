@@ -94,24 +94,22 @@ Changelog lengkap ada di [`CHANGELOG.md`](CHANGELOG.md), mengikuti format Keep a
 
 1. Perbarui versi di `package.json`, `src-tauri/tauri.conf.json`, dan `src-tauri/Cargo.toml` (harus sama).
 2. Tambahkan bagian `## [versi] - YYYY-MM-DD` di `CHANGELOG.md`.
-3. Commit, lalu buat dan push tag:
+3. Commit dan push ke `master`.
 
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
+Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) akan otomatis:
 
-Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) akan:
-
+- membaca versi dari `package.json` dan membuat tag `v<versi>` sesuai versi aplikasi,
+- memvalidasi versi di semua berkas serta bagian changelog sebelum build dimulai,
 - membangun **Windows x64** (NSIS, MSI, portable EXE),
 - membangun **macOS universal** (DMG dengan ad-hoc signature, tanpa sertifikat),
 - membangun **Linux x64** (AppImage, DEB, RPM),
-- mengambil catatan rilis dari `CHANGELOG.md` dan memvalidasi versi tag,
 - membuat manifest pembaruan `latest.json` beserta tanda tangan minisign,
 - membuat checksum `SHA256SUMS.txt` (termasuk `latest.json`),
 - mempublikasikan GitHub Release beserta semua berkas.
 
-Untuk menguji seluruh build tanpa menerbitkan rilis, jalankan workflow **Release** secara manual (`workflow_dispatch`). Berkas tersedia sebagai artifact pada halaman run Actions.
+Tidak perlu membuat atau push tag secara manual. Jika versi sama dan rilisnya sudah lengkap, workflow hanya memvalidasi lalu berhenti tanpa build ulang. Push tag `v<versi>` secara manual tetap didukung, tetapi nilainya harus sama dengan versi aplikasi.
+
+Untuk menerbitkan ulang atau memperbaiki rilis versi saat ini, jalankan workflow **Release** secara manual (`workflow_dispatch`) dari **Actions > Release > Run workflow**. Mode manual selalu menimpa rilis dan aset dengan tag yang sama (termasuk `latest.json` dan signature), sehingga cocok untuk memulihkan rilis yang asetnya hilang. Pada mode manual, semua build tetap dijalankan.
 
 Catatan rilis juga dapat dibuat secara lokal:
 

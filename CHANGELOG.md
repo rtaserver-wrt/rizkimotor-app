@@ -5,6 +5,15 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-04
+
+### Diperbaiki
+
+- Rilis GitHub sekarang otomatis memakai tag `v<versi>` dari `package.json`, sehingga versi aplikasi dan tag rilis tidak lagi bisa berbeda.
+- Workflow **Release** manual kini dapat menimpa rilis versi yang sama beserta seluruh asetnya, termasuk `latest.json` dan berkas signature.
+- Pemeriksaan pembaruan kembali menemukan manifest `latest.json` karena aset rilis tidak lagi hilang saat tag sudah ada.
+- Workflow tidak lagi gagal ketika rilis untuk versi tersebut sudah ada; aset yang hilang atau belum lengkap akan diunggah ulang.
+
 ### Ditambahkan
 
 - **Daftar Belanja / Surat Pesanan supplier**: barang yang habis atau menipis otomatis muncul di daftar saran, bisa ditambah satu per satu atau sekaligus, ditambah barang manual, diatur jumlah serta harga estimasinya, lalu disimpan sebagai draft.
