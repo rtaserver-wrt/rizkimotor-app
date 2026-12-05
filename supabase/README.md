@@ -47,6 +47,8 @@ RLS memakai header `x-store-id` sebagai kapabilitas toko. Siapa pun yang memilik
 
 ## 5. Batasan saat ini
 
+> **Penting:** sinkronisasi ini bukan pengganti kontrol akses per pengguna di server. Publishable/anon key dan ID toko adalah kapabilitas; siapa pun yang memilikinya dapat membaca atau menambah event toko tersebut, termasuk hash password pengguna. Gunakan perangkat dan jaringan toko yang tepercaya, jangan membagikan ID toko ke publik, dan rotasi key bila bocor.
+
 - Sinkronisasi memakai polling 4 detik, belum websocket Supabase Realtime.
 - Konflik edit memakai event terakhir yang tiba (last-write-wins).
 - Kode produk, nomor telepon pelanggan, dan username yang sama persis di dua perangkat dapat gagal diterapkan; kegagalan dicatat di tabel lokal `sync_errors`. Perbaiki bentroknya, lalu tekan **Terapkan ulang event gagal** di **Pengaturan > Database**.
