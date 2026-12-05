@@ -177,7 +177,7 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       return {
         configured: true, mode: "local", storeId: "", storeName: "", deviceId: "dev-device",
         deviceName: "Dev Device", supabaseUrl: "", hasKey: false, joined: false,
-        sync: { state: "local", lastSync: null, pending: 0, failed: 0, lastError: null, schemaReady: false },
+        sync: { state: "local", lastSync: null, pending: 0, failed: 0, lastError: null, schemaReady: false, realtime: "off", realtimeError: null },
       };
     case "database_config":
       return { mode: "local", supabaseUrl: "", supabaseKey: "", storeId: "", storeName: "", deviceId: "dev-device", deviceName: "Dev Device" };

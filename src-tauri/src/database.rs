@@ -631,8 +631,16 @@ pub fn database_save(
             "local".into()
         };
         status.last_error = None;
+        status.realtime = if cfg.is_online() {
+            "connecting".into()
+        } else {
+            "off".into()
+        };
+        status.realtime_error = None;
     }
     drop(sync_guard);
+    // Konfigurasi berubah: segera bangunkan pengirim dan klien Realtime.
+    state.wake_sync();
     // Sinkronisasi awal dijalankan thread latar belakang agar penyimpanan
     // konfigurasi tidak menunggu unggahan data besar.
     status_from(&state)
@@ -722,7 +730,21 @@ pub fn start_sync(app: AppHandle) {
                     let _ = sync::sync_once(&state, &cfg);
                 }
             }
-            std::thread::sleep(Duration::from_secs(4));
+            // Polling 4 detik tetap menjadi fallback. Notifikasi Realtime atau
+            // tulisan lokal ke sync_outbox dapat membangunkan lebih cepat.
+            let (lock, cvar) = &*state.sync_wake;
+            let mut pending = match lock.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            if !*pending {
+                let result = match cvar.wait_timeout(pending, Duration::from_secs(4)) {
+                    Ok(result) => result,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                pending = result.0;
+            }
+            *pending = false;
         }
     });
 }

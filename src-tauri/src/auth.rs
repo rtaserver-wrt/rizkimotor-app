@@ -7,7 +7,7 @@ use rand_core::{OsRng, RngCore};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex};
 use tauri::{AppHandle, Manager, State};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -66,15 +66,38 @@ pub struct NewUser {
     pub role: Role,
 }
 
+pub(crate) type SyncWake = Arc<(Mutex<bool>, Condvar)>;
+
+/// Bangunkan thread sinkronisasi agar outbox dikirim tanpa menunggu interval
+/// polling. Dipakai oleh trigger SQLite lokal dan notifikasi Realtime.
+pub(crate) fn signal_sync(wake: &SyncWake) {
+    let (lock, cvar) = &**wake;
+    let mut pending = match lock.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if !*pending {
+        *pending = true;
+        cvar.notify_one();
+    }
+}
+
 pub struct AppState {
     pub(crate) db: Mutex<Connection>,
     pub(crate) session: Mutex<Option<AuthUser>>,
     pub(crate) database: Mutex<crate::database::DatabaseConfig>,
     pub(crate) sync: Mutex<crate::sync::SyncStatus>,
     pub(crate) sync_lock: Mutex<()>,
+    pub(crate) sync_wake: SyncWake,
     pub(crate) config_path: PathBuf,
     token: Mutex<Option<String>>,
     token_file: PathBuf,
+}
+
+impl AppState {
+    pub(crate) fn wake_sync(&self) {
+        signal_sync(&self.sync_wake);
+    }
 }
 
 impl AppState {
@@ -105,12 +128,30 @@ impl AppState {
             // Mode online belum tentu sudah menyelesaikan putaran pertama.
             sync_status.state = "idle".into();
         }
+        let sync_wake: SyncWake = Arc::new((Mutex::new(false), Condvar::new()));
+        let hook_wake = sync_wake.clone();
+        conn.update_hook(Some(
+            move |action: rusqlite::hooks::Action, _db: &str, table: &str, _rowid: i64| {
+                // Trigger lokal menulis ke sync_outbox. Segera bangunkan pengirim
+                // agar perubahan lokal tidak menunggu jendela polling 4 detik.
+                if table == "sync_outbox"
+                    && matches!(
+                        action,
+                        rusqlite::hooks::Action::SQLITE_INSERT
+                            | rusqlite::hooks::Action::SQLITE_UPDATE
+                    )
+                {
+                    signal_sync(&hook_wake);
+                }
+            },
+        ))?;
         Ok(AppState {
             db: Mutex::new(conn),
             session: Mutex::new(None),
             database: Mutex::new(config),
             sync: Mutex::new(sync_status),
             sync_lock: Mutex::new(()),
+            sync_wake,
             config_path,
             token: Mutex::new(None),
             token_file: dir.join("session.token"),

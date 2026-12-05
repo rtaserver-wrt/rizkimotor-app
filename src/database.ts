@@ -9,6 +9,8 @@ export type DatabaseSyncStatus = {
  failed: number;
  lastError: string | null;
  schemaReady: boolean;
+ realtime: "off" | "connecting" | "connected" | "reconnecting" | "error";
+ realtimeError: string | null;
 };
 
 export type DatabaseStatus = {

@@ -17,6 +17,9 @@ pub struct SyncStatus {
     pub failed: i64,
     pub last_error: Option<String>,
     pub schema_ready: bool,
+    /// off | connecting | connected | reconnecting | error
+    pub realtime: String,
+    pub realtime_error: Option<String>,
 }
 
 impl Default for SyncStatus {
@@ -28,6 +31,8 @@ impl Default for SyncStatus {
             failed: 0,
             last_error: None,
             schema_ready: false,
+            realtime: "off".into(),
+            realtime_error: None,
         }
     }
 }

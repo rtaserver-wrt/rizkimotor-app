@@ -5,7 +5,7 @@ Folder ini berisi skema event log untuk mode **Supabase online**. Aplikasi tetap
 ## 1. Siapkan proyek
 
 1. Buat proyek di [Supabase](https://supabase.com/dashboard).
-2. Buka **SQL Editor**, tempel seluruh isi [`schema.sql`](./schema.sql), lalu jalankan sekali.
+2. Buka **SQL Editor**, tempel seluruh isi [`schema.sql`](./schema.sql), lalu jalankan sekali. Skema ini juga memasang trigger notifikasi Realtime; jalankan ulang setelah memperbarui aplikasi agar trigger ikut diperbarui.
 3. Buka **Project Settings > API** dan salin **Project URL** serta **publishable/anon key**.
 
 Jangan memakai `service_role`, `sb_secret_*`, atau JWT secret di aplikasi desktop. Kunci tersebut hanya untuk server dan tidak boleh disimpan di repo, installer, atau berkas konfigurasi.
@@ -30,17 +30,23 @@ Jika perangkat kedua dibuka saat offline, aplikasi menampilkan layar **Mengambil
 ## 3. Cara kerja singkat
 
 - Setiap perubahan baris di SQLite dicatat ke `sync_outbox` oleh trigger. Perubahan tertunda untuk baris yang sama digabung menjadi satu event terbaru, sehingga update lalu hapus tidak saling menimpa secara acak.
-- Setiap 4 detik aplikasi mengirim outbox ke tabel `rizkimotor_events` dan mengambil event perangkat lain.
+- Begitu outbox lokal terisi, aplikasi langsung membangunkan pengirim tanpa menunggu interval polling.
+- Setelah event masuk ke `rizkimotor_events`, trigger database mengirim satu notifikasi Broadcast publik ke channel `store:<id-toko>`. Perangkat lain yang terhubung langsung menarik event tersebut.
+- Jika websocket terputus atau notifikasi hilang, polling 4 detik tetap mengambil event secara berkala. Realtime hanya jalur percepatan; data tetap diambil lewat REST/RLS.
 - Event diterapkan dengan `INSERT ... ON CONFLICT(id) DO UPDATE`, jadi operasi bisa diulang tanpa menggandakan baris.
 - ID baris memakai slot perangkat 12-bit + bagian acak 39-bit agar ID antar perangkat tidak bertabrakan.
 - Nomor yang dibuat otomatis memakai kode perangkat agar tidak bentrok: invoice `INV-251205-0001-001`, kode produk `RM-001-0001`, dan surat pesanan `PO-20251205-001-0001`.
 - Stok dihitung ulang dari `stock_base + jumlah stock_movements`, sehingga penjualan dari beberapa perangkat saling menyesuaikan. Stok tidak pernah ditampilkan negatif.
 
+Status **Realtime** terlihat di **Pengaturan > Database**. Nilai **Aktif (websocket)** berarti notifikasi tersambung; **Polling 4 detik** berarti sinkronisasi tetap berjalan tanpa websocket. Jika status terus kembali ke polling, pastikan skema terbaru sudah dijalankan, Realtime proyek aktif, dan pengaturan **Allow public access** di Realtime tidak dimatikan.
+
 ## 4. Keamanan
 
 RLS memakai header `x-store-id` sebagai kapabilitas toko. Siapa pun yang memiliki URL, publishable/anon key, dan ID toko dapat membaca/menulis event toko tersebut. Perlakukan ID toko seperti kode undangan, bukan rahasia publik. Aplikasi hanya menampilkannya pada sesi Owner atau sebelum akun pertama dibuat.
 
-- Hanya grant `select, insert` untuk `anon` dan `authenticated`; tidak ada update/delete event. RLS dipaksa aktif (`force row level security`) dan tabel dikeluarkan dari publikasi Realtime karena sinkronisasi memakai polling.
+- Hanya grant `select, insert` untuk `anon` dan `authenticated`; tidak ada update/delete event. RLS dipaksa aktif (`force row level security`).
+- Tabel tidak dipakai lewat Postgres Changes dan tidak perlu ditambahkan ke publication `supabase_realtime`. Notifikasi memakai Broadcast dari trigger database.
+- Channel Broadcast bersifat publik dan hanya membawa ID toko, bukan isi data. Siapa pun yang memiliki URL, anon key, dan ID toko dapat berlangganan channel tersebut; perlakukan ID toko sebagai kapabilitas seperti pada RLS. Pesan broadcast juga dapat dipalsukan; efeknya hanya memicu tarik ulang, sedangkan data tetap dilindungi RLS.
 - Publishable key (`sb_publishable_*`) dikirim pada header `apikey`; anon JWT lama juga memakai `Authorization: Bearer`.
 - Aplikasi menolak key yang terlihat seperti `service_role` atau `sb_secret_*`.
 - Ganti/rotasi kunci apa pun yang pernah terekspos di chat, log, atau commit.
@@ -49,7 +55,8 @@ RLS memakai header `x-store-id` sebagai kapabilitas toko. Siapa pun yang memilik
 
 > **Penting:** sinkronisasi ini bukan pengganti kontrol akses per pengguna di server. Publishable/anon key dan ID toko adalah kapabilitas; siapa pun yang memilikinya dapat membaca atau menambah event toko tersebut, termasuk hash password pengguna. Gunakan perangkat dan jaringan toko yang tepercaya, jangan membagikan ID toko ke publik, dan rotasi key bila bocor.
 
-- Sinkronisasi memakai polling 4 detik, belum websocket Supabase Realtime.
+- Realtime memakai websocket Supabase Broadcast untuk notifikasi, dengan polling 4 detik sebagai fallback. Notifikasi bersifat best-effort; kehilangan notifikasi tidak menghilangkan data karena event tetap diambil lewat polling.
+- Realtime tidak memakai Postgres Changes, sehingga tabel tidak perlu masuk publication. Jika Realtime dinonaktifkan di proyek, sinkronisasi tetap berjalan lewat polling.
 - Konflik edit memakai event terakhir yang tiba (last-write-wins).
 - Kode produk, nomor telepon pelanggan, dan username yang sama persis di dua perangkat dapat gagal diterapkan; kegagalan dicatat di tabel lokal `sync_errors`. Perbaiki bentroknya, lalu tekan **Terapkan ulang event gagal** di **Pengaturan > Database**.
 - Pembayaran utang bersamaan dari dua perangkat dapat saling menimpa; hindari input bersamaan untuk transaksi yang sama.

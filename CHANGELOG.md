@@ -8,9 +8,11 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 ### Ditambahkan
 
 - Langkah pemilihan database pada instalasi baru, sebelum pembuatan akun Owner: **SQLite lokal** (default, offline penuh) atau **Supabase online**.
-- Sinkronisasi Supabase antar perangkat memakai event log: trigger SQLite mencatat perubahan ke `sync_outbox`, aplikasi mengirim/mengambil event setiap 4 detik, dan konflik ID diselesaikan dengan upsert. Perubahan tertunda pada baris yang sama digabung agar urutan update/hapus tetap benar.
-- Halaman **Pengaturan > Database** untuk melihat status sinkronisasi, menguji koneksi, menyinkronkan manual, menyalin ID toko, dan mengubah koneksi (khusus Owner).
-- Skema Supabase siap tempel di `supabase/schema.sql`, lengkap dengan RLS berbasis `x-store-id`; panduan ada di `supabase/README.md`.
+- Sinkronisasi Supabase antar perangkat memakai event log: trigger SQLite mencatat perubahan ke `sync_outbox`, aplikasi mengirim/mengambil event, dan konflik ID diselesaikan dengan upsert. Perubahan tertunda pada baris yang sama digabung agar urutan update/hapus tetap benar.
+- Notifikasi **Supabase Realtime Broadcast** dari trigger database per statement INSERT event, dengan klien websocket di aplikasi. Outbox lokal langsung dibangunkan saat trigger SQLite menulis perubahan, sehingga pengiriman tidak menunggu interval polling.
+- Status Realtime di **Pengaturan > Database** (aktif via websocket, menghubungkan, menyambung ulang, atau polling). Jika websocket terputus, polling 4 detik tetap berjalan sebagai fallback.
+- Halaman **Pengaturan > Database** untuk melihat status sinkronisasi dan Realtime, menguji koneksi, menyinkronkan manual, menyalin ID toko, dan mengubah koneksi (khusus Owner).
+- Skema Supabase siap tempel di `supabase/schema.sql`, lengkap dengan RLS berbasis `x-store-id` dan trigger Broadcast Realtime; panduan ada di `supabase/README.md`.
 - Layar **Mengambil data toko** saat perangkat kedua belum memiliki akun, sehingga tidak membuat Owner duplikat sebelum sinkronisasi awal selesai.
 
 ### Diubah
@@ -30,7 +32,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ### Catatan
 
-- Mode Supabase memerlukan tabel dari `supabase/schema.sql`. Tanpa tabel tersebut, tes koneksi menampilkan instruksi dan sinkronisasi tidak diaktifkan.
+- Mode Supabase memerlukan tabel dan trigger dari `supabase/schema.sql`. Tanpa tabel tersebut, tes koneksi menampilkan instruksi dan sinkronisasi tidak diaktifkan; tanpa trigger Realtime, polling 4 detik tetap bekerja.
+- Channel Realtime bersifat publik dan hanya membawa ID toko, bukan isi data. Siapa pun dengan URL, anon key, dan ID toko dapat berlangganan channel tersebut; ID toko tetap harus diperlakukan sebagai kapabilitas.
 - Hanya publishable/anon key yang boleh dimasukkan ke aplikasi. Service role/secret key ditolak.
 - ID toko berfungsi sebagai kunci akses data toko dan hanya ditampilkan pada sesi Owner atau sebelum akun pertama dibuat.
 

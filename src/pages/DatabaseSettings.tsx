@@ -150,6 +150,8 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
 
  const online = status.mode === "supabase";
  const healthy = status.sync.state === "idle" && !status.sync.lastError && status.sync.failed === 0 && status.sync.pending === 0;
+ const realtimeLabel = status.sync.realtime === "connected" ? "Aktif (websocket)" : status.sync.realtime === "connecting" ? "Menghubungkan..." : status.sync.realtime === "reconnecting" ? "Menyambung ulang" : "Polling 4 detik";
+ const realtimeClass = status.sync.realtime === "connected" ? "success" : status.sync.realtime === "reconnecting" ? "warning" : "";
  const badgeClass = !online ? "badge-neutral" : status.sync.lastError ? "badge-danger" : status.sync.failed > 0 || status.sync.pending > 0 ? "badge-warning" : "badge-success";
  const projectRef = test?.projectRef ?? "";
 
@@ -168,6 +170,7 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
 
     <div className="db-status-grid">
      <div><span>Status</span><strong className={online ? (status.sync.lastError ? "error" : status.sync.failed > 0 || status.sync.pending > 0 ? "warning" : healthy ? "success" : "") : ""}>{online ? syncLabel(status.sync) : "Offline di perangkat ini"}</strong></div>
+     {online ? <div><span>Realtime</span><strong className={realtimeClass}>{realtimeLabel}</strong></div> : null}
      <div><span>Sinkron terakhir</span><strong>{online ? when(status.sync.lastSync) : "—"}</strong></div>
      <div><span>Perangkat</span><strong>{status.deviceName}</strong></div>
      {isOwner ? (

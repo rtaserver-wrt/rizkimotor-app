@@ -32,7 +32,7 @@ Build rilis **belum ditandatangani** (unsigned). Tidak ada sertifikat code signi
 - Pelanggan dan utang piutang: pembayaran sebagian, status lunas, total outstanding.
 - Pengguna: tambah, edit, reset password, foto profil, aktif/nonaktifkan akun.
 - Pengaturan toko, logo toko pada struk, printer thermal (Windows spooler atau jaringan IP:9100), lebar kertas 58/80 mm, cetak otomatis, dan ganti password.
-- **Database offline-first**: SQLite menjadi penyimpanan default dan tetap bekerja tanpa internet. Mode **Supabase online** opsional menyinkronkan data antar perangkat lewat event log, dengan antrean lokal saat koneksi putus.
+- **Database offline-first**: SQLite menjadi penyimpanan default dan tetap bekerja tanpa internet. Mode **Supabase online** opsional menyinkronkan data antar perangkat lewat event log, notifikasi Realtime, dan fallback polling, dengan antrean lokal saat koneksi putus.
 
 ## Hak akses
 
@@ -89,9 +89,9 @@ Hasil build ada di `src-tauri/target/release/bundle/` (atau `src-tauri/target/<t
 
 ## Database
 
-Instalasi baru memilih database sebelum membuat akun Owner: **SQLite lokal** (default, offline penuh) atau **Supabase online** (sinkron antar perangkat). Instalasi lama otomatis memakai SQLite lokal; koneksi online dapat diaktifkan dari **Pengaturan > Database**.
+Instalasi baru memilih database sebelum membuat akun Owner: **SQLite lokal** (default, offline penuh) atau **Supabase online** (sinkron antar perangkat). Instalasi lama otomatis memakai SQLite lokal; koneksi online dapat diaktifkan dari **Pengaturan > Database**. Pada mode online, perubahan lokal langsung dikirim, perangkat lain diberi tahu lewat Supabase Realtime Broadcast, dan polling 4 detik tetap menjadi fallback bila websocket terputus.
 
-Untuk mode Supabase, jalankan [`supabase/schema.sql`](supabase/schema.sql) sekali di SQL Editor proyek, lalu isi Project URL dan publishable/anon key di aplikasi. Perangkat pertama membuat ID toko; perangkat lain memasukkan ID toko yang sama. Perangkat lain baru dapat bergabung setelah perangkat pertama menyelesaikan pembuatan Owner dan sinkronisasi awal; tes koneksi menolak ID toko yang belum punya akun pengguna tersinkron. Perangkat yang sudah berisi data lokal dapat membuat toko online baru dari data itu, tetapi tidak dapat bergabung ke toko online lain yang sudah ada—gunakan instalasi baru untuk bergabung. Panduan lengkap, keamanan RLS, dan batasan sinkronisasi ada di [`supabase/README.md`](supabase/README.md).
+Untuk mode Supabase, jalankan [`supabase/schema.sql`](supabase/schema.sql) di SQL Editor proyek (ulangi setelah pembaruan agar trigger Realtime ikut terpasang), lalu isi Project URL dan publishable/anon key di aplikasi. Perangkat pertama membuat ID toko; perangkat lain memasukkan ID toko yang sama. Perangkat lain baru dapat bergabung setelah perangkat pertama menyelesaikan pembuatan Owner dan sinkronisasi awal; tes koneksi menolak ID toko yang belum punya akun pengguna tersinkron. Perangkat yang sudah berisi data lokal dapat membuat toko online baru dari data itu, tetapi tidak dapat bergabung ke toko online lain yang sudah ada—gunakan instalasi baru untuk bergabung. Panduan lengkap, keamanan RLS, dan batasan sinkronisasi ada di [`supabase/README.md`](supabase/README.md).
 
 Proyek Supabase paket gratis dijeda setelah sekitar seminggu tanpa aktivitas; pulihkan dari dashboard Supabase, lalu data perangkat tersinkron lagi. SQLite lokal tetap menyimpan semua data selama proyek dijeda.
 

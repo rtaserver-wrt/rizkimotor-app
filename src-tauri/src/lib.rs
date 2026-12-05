@@ -5,6 +5,7 @@ mod debts;
 mod printer;
 mod products;
 mod purchases;
+mod realtime;
 mod reports;
 mod sales;
 mod settings;
@@ -22,6 +23,7 @@ pub fn run() {
             let state = auth::AppState::open(app.handle())?;
             app.manage(state);
             database::start_sync(app.handle().clone());
+            realtime::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

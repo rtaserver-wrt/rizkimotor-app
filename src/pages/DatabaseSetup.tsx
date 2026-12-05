@@ -118,7 +118,7 @@ export function DatabaseSetupPage({ onDone }: Props) {
       <button type="button" className={`db-choice${mode === "supabase" ? " active" : ""}`} onClick={() => pick("supabase")}>
        <span className="db-choice-icon">☁</span>
        <strong>Supabase online</strong>
-       <span>Sinkron antar perangkat dengan cache lokal.</span>
+       <span>Sinkron antar perangkat via Realtime, dengan polling dan cache lokal.</span>
       </button>
      </div>
 
@@ -160,7 +160,7 @@ export function DatabaseSetupPage({ onDone }: Props) {
            <strong>Skema Supabase belum dibuat</strong>
            <button type="button" className="link-button" onClick={() => setShowSchema(false)}>Tutup</button>
           </div>
-          <p>Buka SQL Editor proyek, tempel SQL di bawah, jalankan sekali, lalu tes koneksi lagi.</p>
+          <p>Buka SQL Editor proyek, tempel SQL di bawah, jalankan, lalu tes koneksi lagi. Ulangi setelah pembaruan agar trigger Realtime ikut terpasang.</p>
           <div className="schema-actions">
            <button type="button" className="btn" onClick={() => { void openUrl(`https://supabase.com/dashboard/project/${projectRef}/sql/new`).catch(() => setError("Tidak bisa membuka browser. Salin SQL lalu buka SQL Editor secara manual.")); }}>Buka SQL Editor</button>
            <button type="button" className="btn" onClick={() => void navigator.clipboard?.writeText(schema)}>Salin SQL</button>
