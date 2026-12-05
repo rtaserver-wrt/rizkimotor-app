@@ -5,6 +5,22 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-05
+
+### Diubah
+
+- Tampilan kini memakai satu lapisan token semantik untuk warna, tipografi, spasi, radius, bayangan, dan status interaksi; palet kedua di `App.css` sudah dihapus.
+- Warna aksen, permukaan, field, status, kode, dan print dipetakan ke token yang sama di mode terang dan gelap.
+- Skala tipografi, jarak, radius, dan bayangan diperluas lalu diterapkan bertahap pada kartu, tabel, POS, login, dialog pembaruan, laporan, dan pengaturan.
+- Grafik dashboard memakai isi batang yang lebih jelas di mode terang.
+
+### Diperbaiki
+
+- Cincin fokus keyboard 2px kini konsisten pada navigasi, tombol, input, select, textarea, dan tautan kartu, termasuk saat komponen lama memakai `outline: none`.
+- Teks aksen pada badge, tag, dan tombol lembut memakai warna yang tetap lolos kontras pada permukaan bertint.
+- Tabel transaksi terakhir di dashboard tidak lagi terpotong pada layar 360–390 px; kolom sekunder disembunyikan dan total tetap terlihat.
+- Kontras teks pada 12 halaman diperiksa ulang di kedua tema tanpa temuan di bawah ambang WCAG AA.
+
 ## [0.2.5] - 2026-12-04
 
 ### Ditambahkan
