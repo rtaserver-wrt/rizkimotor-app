@@ -1,5 +1,5 @@
-use crate::auth::{require_role, AppState, Role};
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use crate::auth::{AppState, Role, require_role};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tauri::State;
@@ -195,8 +195,17 @@ fn prepare_line(conn: &Connection, input: PurchaseLineInput) -> Result<PendingLi
     })
 }
 
-fn generate_number(conn: &Connection, order_date: &str) -> Result<String, String> {
-    let prefix = format!("PO-{}-", order_date.replace('-', ""));
+fn generate_number(
+    conn: &Connection,
+    order_date: &str,
+    device_code: &str,
+) -> Result<String, String> {
+    let base = format!("PO-{}-", order_date.replace('-', ""));
+    let prefix = if device_code.trim().is_empty() {
+        base
+    } else {
+        format!("{base}{}-", device_code.trim())
+    };
     let mut stmt = conn
         .prepare("SELECT number FROM purchase_orders WHERE number LIKE ?1")
         .map_err(|e| e.to_string())?;
@@ -218,10 +227,20 @@ fn generate_number(conn: &Connection, order_date: &str) -> Result<String, String
     Ok(format!("{prefix}{next:04}"))
 }
 
+#[cfg(test)]
 fn save(
     conn: &mut Connection,
     id: Option<i64>,
     input: PurchaseOrderInput,
+) -> Result<PurchaseOrder, String> {
+    save_with_suffix(conn, id, input, "")
+}
+
+fn save_with_suffix(
+    conn: &mut Connection,
+    id: Option<i64>,
+    input: PurchaseOrderInput,
+    device_code: &str,
 ) -> Result<PurchaseOrder, String> {
     let order_date = normalize_date(conn, &input.order_date)?;
     if input.items.is_empty() {
@@ -290,7 +309,7 @@ fn save(
         .map_err(|e| e.to_string())?;
         id
     } else {
-        let number = generate_number(&tx, &order_date)?;
+        let number = generate_number(&tx, &order_date, device_code)?;
         tx.execute(
             "INSERT INTO purchase_orders
              (number, supplier_name, supplier_phone, supplier_address, order_date, note, total)
@@ -455,8 +474,7 @@ fn receive(conn: &mut Connection, id: i64, user_name: &str) -> Result<PurchaseOr
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    let (number, status) =
-        order.ok_or_else(|| "Daftar belanja tidak ditemukan.".to_string())?;
+    let (number, status) = order.ok_or_else(|| "Daftar belanja tidak ditemukan.".to_string())?;
     if status == "RECEIVED" {
         return Err("Daftar belanja ini sudah diterima.".into());
     }
@@ -557,8 +575,15 @@ pub fn save_purchase_order(
     input: PurchaseOrderInput,
 ) -> Result<PurchaseOrder, String> {
     require_role(&state, MANAGERS)?;
+    let device_code = state
+        .database
+        .lock()
+        .ok()
+        .filter(|cfg| !cfg.store_id.is_empty())
+        .map(|cfg| cfg.device_code.clone())
+        .unwrap_or_default();
     let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    save(&mut conn, id, input)
+    save_with_suffix(&mut conn, id, input, &device_code)
 }
 
 #[tauri::command]
@@ -642,7 +667,10 @@ mod tests {
         let saved = save(
             &mut conn,
             None,
-            input(vec![product_line(product_id, 3, None), manual_line("Oli 1L", 2, 5_000)]),
+            input(vec![
+                product_line(product_id, 3, None),
+                manual_line("Oli 1L", 2, 5_000),
+            ]),
         )
         .unwrap();
         assert_eq!(saved.total, 70_000);
@@ -687,7 +715,11 @@ mod tests {
         assert_eq!(received.status, "RECEIVED");
         assert!(received.received_at.is_some());
         let stock: i64 = conn
-            .query_row("SELECT stock FROM products WHERE id = ?1", params![product_id], |r| r.get(0))
+            .query_row(
+                "SELECT stock FROM products WHERE id = ?1",
+                params![product_id],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(stock, 4);
         let movements: i64 = conn
@@ -697,11 +729,22 @@ mod tests {
 
         assert!(receive(&mut conn, saved.id, "Owner").is_err());
         let stock: i64 = conn
-            .query_row("SELECT stock FROM products WHERE id = ?1", params![product_id], |r| r.get(0))
+            .query_row(
+                "SELECT stock FROM products WHERE id = ?1",
+                params![product_id],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(stock, 4);
         assert!(remove(&conn, saved.id).is_err());
-        assert!(save(&mut conn, Some(saved.id), input(vec![product_line(product_id, 1, None)])).is_err());
+        assert!(
+            save(
+                &mut conn,
+                Some(saved.id),
+                input(vec![product_line(product_id, 1, None)])
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -737,13 +780,6 @@ mod tests {
             )
             .is_err()
         );
-        assert!(
-            save(
-                &mut conn,
-                None,
-                input(vec![manual_line("   ", 1, 1_000)]),
-            )
-            .is_err()
-        );
+        assert!(save(&mut conn, None, input(vec![manual_line("   ", 1, 1_000)]),).is_err());
     }
 }

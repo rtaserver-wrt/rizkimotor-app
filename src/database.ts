@@ -1,0 +1,71 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type DatabaseMode = "local" | "supabase";
+
+export type DatabaseSyncStatus = {
+ state: string;
+ lastSync: string | null;
+ pending: number;
+ failed: number;
+ lastError: string | null;
+ schemaReady: boolean;
+};
+
+export type DatabaseStatus = {
+ configured: boolean;
+ mode: DatabaseMode;
+ storeId: string;
+ storeName: string;
+ deviceId: string;
+ deviceName: string;
+ supabaseUrl: string;
+ hasKey: boolean;
+ joined: boolean;
+ sync: DatabaseSyncStatus;
+};
+
+export type DatabaseConfigView = {
+ mode: DatabaseMode;
+ supabaseUrl: string;
+ supabaseKey: string;
+ storeId: string;
+ storeName: string;
+ deviceId: string;
+ deviceName: string;
+};
+
+export type DatabaseTestResult = {
+ ok: boolean;
+ schemaReady: boolean;
+ message: string;
+ projectRef: string;
+ // ID toko yang benar-benar diuji; kosong jika tes membuat toko baru.
+ storeId: string;
+};
+
+export type DatabaseSaveInput = {
+ mode: DatabaseMode;
+ supabaseUrl?: string;
+ supabaseKey?: string;
+ storeId?: string;
+ storeName?: string;
+};
+
+export const databaseApi = {
+ status: () => invoke<DatabaseStatus>("database_status"),
+ config: () => invoke<DatabaseConfigView>("database_config"),
+ test: (input: { supabaseUrl: string; supabaseKey: string; storeId?: string; allowEmpty?: boolean }) =>
+  invoke<DatabaseTestResult>("database_test", { input }),
+ save: (input: DatabaseSaveInput) => invoke<DatabaseStatus>("database_save", { input }),
+ syncNow: () => invoke<DatabaseStatus>("database_sync_now"),
+ retryFailed: () => invoke<DatabaseStatus>("database_retry_failed"),
+ schemaSql: () => invoke<string>("database_schema_sql"),
+};
+
+export const syncLabel = (status: DatabaseSyncStatus) => {
+ if (status.state === "syncing") return "Menyinkronkan...";
+ if (status.state === "offline") return "Offline — data menunggu koneksi";
+ if (status.state === "error") return "Perlu perhatian";
+ if (status.pending > 0) return `${status.pending} perubahan menunggu`;
+ return "Tersinkron";
+};

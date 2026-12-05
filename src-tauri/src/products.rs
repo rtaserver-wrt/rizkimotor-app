@@ -1,5 +1,5 @@
-use crate::auth::{require_role, AppState, Role};
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use crate::auth::{AppState, Role, require_role};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -24,6 +24,7 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
             sell_price INTEGER NOT NULL DEFAULT 0 CHECK (sell_price >= 0),
             reseller_price INTEGER CHECK (reseller_price >= 0),
             stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
+            stock_base INTEGER NOT NULL DEFAULT 0,
             min_stock INTEGER NOT NULL DEFAULT 0 CHECK (min_stock >= 0),
             active INTEGER NOT NULL DEFAULT 1,
             updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
@@ -69,6 +70,12 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
         "products",
         "second_name",
         "ALTER TABLE products ADD COLUMN second_name TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "products",
+        "stock_base",
+        "ALTER TABLE products ADD COLUMN stock_base INTEGER NOT NULL DEFAULT 0",
     )?;
     Ok(())
 }
@@ -155,7 +162,8 @@ pub struct StockMovement {
     pub created_at: String,
 }
 
-const PRODUCT_SELECT: &str = "SELECT p.id, p.code, p.name, p.second_name, p.category_id, c.name, pc.name,
+const PRODUCT_SELECT: &str =
+    "SELECT p.id, p.code, p.name, p.second_name, p.category_id, c.name, pc.name,
     p.description, p.image, p.cost_price, p.sell_price, p.reseller_price, p.stock, p.min_stock,
     p.active
     FROM products p
@@ -208,10 +216,17 @@ fn validate(input: &ProductInput) -> Result<(), String> {
     }
     Ok(())
 }
-
 /// Membuat kode produk berurutan dengan awalan `RM-`, misalnya `RM-0001`.
-/// Nomor diambil dari kode `RM-<angka>` terbesar yang sudah ada.
-fn generate_product_code(conn: &Connection) -> Result<String, String> {
+/// Saat online, kode memakai akhiran kode perangkat agar dua perangkat tidak
+/// menghasilkan kode yang sama.
+fn generate_product_code(conn: &Connection, device_code: &str) -> Result<String, String> {
+    let device_code = device_code.trim();
+    let prefix = if device_code.is_empty() {
+        "RM-".to_string()
+    } else {
+        format!("RM-{device_code}-")
+    };
+    let prefix_upper = prefix.to_ascii_uppercase();
     let mut stmt = conn
         .prepare("SELECT code FROM products WHERE code LIKE 'RM-%'")
         .map_err(|e| e.to_string())?;
@@ -221,10 +236,10 @@ fn generate_product_code(conn: &Connection) -> Result<String, String> {
     let mut max = 0i64;
     for code in codes {
         let code = code.map_err(|e| e.to_string())?;
-        if code.len() <= 3 || !code[..3].eq_ignore_ascii_case("RM-") {
-            continue;
-        }
-        if let Ok(number) = code[3..].trim().parse::<i64>() {
+        let upper = code.to_ascii_uppercase();
+        if let Some(rest) = upper.strip_prefix(&prefix_upper)
+            && let Ok(number) = rest.trim().parse::<i64>()
+        {
             max = max.max(number);
         }
     }
@@ -232,7 +247,11 @@ fn generate_product_code(conn: &Connection) -> Result<String, String> {
         .checked_add(1)
         .ok_or_else(|| "Nomor kode produk sudah mencapai batas.".to_string())?;
     loop {
-        let candidate = format!("RM-{next:04}");
+        let candidate = if device_code.is_empty() {
+            format!("RM-{next:04}")
+        } else {
+            format!("RM-{device_code}-{next:04}")
+        };
         let exists: bool = conn
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM products WHERE code = ?1 COLLATE NOCASE)",
@@ -248,12 +267,15 @@ fn generate_product_code(conn: &Connection) -> Result<String, String> {
             .ok_or_else(|| "Nomor kode produk sudah mencapai batas.".to_string())?;
     }
 }
-
 fn get_product(conn: &Connection, id: i64) -> Result<Product, String> {
-    conn.query_row(&format!("{PRODUCT_SELECT} WHERE p.id = ?1"), params![id], row_to_product)
-        .optional()
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "Produk tidak ditemukan.".to_string())
+    conn.query_row(
+        &format!("{PRODUCT_SELECT} WHERE p.id = ?1"),
+        params![id],
+        row_to_product,
+    )
+    .optional()
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "Produk tidak ditemukan.".to_string())
 }
 #[tauri::command]
 pub fn list_categories(state: State<AppState>) -> Result<Vec<Category>, String> {
@@ -268,7 +290,11 @@ fn load_categories(conn: &Connection) -> Result<Vec<Category>, String> {
         .map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map([], |r| {
-            Ok(Category { id: r.get(0)?, name: r.get(1)?, parent_id: r.get(2)? })
+            Ok(Category {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                parent_id: r.get(2)?,
+            })
         })
         .map_err(|e| e.to_string())?
         .collect::<rusqlite::Result<Vec<_>>>()
@@ -280,7 +306,13 @@ fn get_category(conn: &Connection, id: i64) -> Result<Category, String> {
     conn.query_row(
         "SELECT id, name, parent_id FROM categories WHERE id = ?1",
         params![id],
-        |r| Ok(Category { id: r.get(0)?, name: r.get(1)?, parent_id: r.get(2)? }),
+        |r| {
+            Ok(Category {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                parent_id: r.get(2)?,
+            })
+        },
     )
     .optional()
     .map_err(|e| e.to_string())?
@@ -312,7 +344,11 @@ fn check_parent(conn: &Connection, id: Option<i64>, parent_id: Option<i64>) -> R
     Ok(())
 }
 
-fn insert_category(conn: &Connection, name: &str, parent_id: Option<i64>) -> Result<Category, String> {
+fn insert_category(
+    conn: &Connection,
+    name: &str,
+    parent_id: Option<i64>,
+) -> Result<Category, String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("Nama kategori wajib diisi.".into());
@@ -414,9 +450,7 @@ pub struct CategoryRow {
 
 /// Daftar kategori beserta jumlah produk (termasuk produk pada sub-kategorinya).
 #[tauri::command]
-pub fn list_categories_with_counts(
-    state: State<AppState>,
-) -> Result<Vec<CategoryRow>, String> {
+pub fn list_categories_with_counts(state: State<AppState>) -> Result<Vec<CategoryRow>, String> {
     require_role(&state, MANAGERS)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     let mut stmt = conn
@@ -444,7 +478,10 @@ pub fn list_categories_with_counts(
 }
 
 #[tauri::command]
-pub fn list_products(state: State<AppState>, search: Option<String>) -> Result<Vec<Product>, String> {
+pub fn list_products(
+    state: State<AppState>,
+    search: Option<String>,
+) -> Result<Vec<Product>, String> {
     require_role(&state, MANAGERS)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     search_products(&conn, &search.unwrap_or_default())
@@ -467,16 +504,37 @@ fn search_products(conn: &Connection, search: &str) -> Result<Vec<Product>, Stri
 #[tauri::command]
 pub fn create_product(state: State<AppState>, input: ProductInput) -> Result<Product, String> {
     let user = require_role(&state, MANAGERS)?;
+    let device_code = state
+        .database
+        .lock()
+        .ok()
+        .filter(|cfg| !cfg.store_id.is_empty())
+        .map(|cfg| cfg.device_code.clone())
+        .unwrap_or_default();
     let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    insert_product(&mut conn, &user.name, input)
+    insert_product_with_suffix(&mut conn, &user.name, input, &device_code)
 }
 
-fn insert_product(conn: &mut Connection, user_name: &str, input: ProductInput) -> Result<Product, String> {
+#[cfg(test)]
+fn insert_product(
+    conn: &mut Connection,
+    user_name: &str,
+    input: ProductInput,
+) -> Result<Product, String> {
+    insert_product_with_suffix(conn, user_name, input, "")
+}
+
+fn insert_product_with_suffix(
+    conn: &mut Connection,
+    user_name: &str,
+    input: ProductInput,
+    device_code: &str,
+) -> Result<Product, String> {
     let mut input = input;
     validate(&input)?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     if input.code.trim().is_empty() {
-        input.code = generate_product_code(&tx)?;
+        input.code = generate_product_code(&tx, device_code)?;
     }
     tx.execute(
         "INSERT INTO products (code, name, second_name, description, image, category_id, cost_price,
@@ -534,8 +592,11 @@ fn remove_product(conn: &mut Connection, id: i64) -> Result<(), String> {
         );
     }
     let tx = conn.transaction().map_err(|e| e.to_string())?;
-    tx.execute("DELETE FROM stock_movements WHERE product_id = ?1", params![id])
-        .map_err(|e| e.to_string())?;
+    tx.execute(
+        "DELETE FROM stock_movements WHERE product_id = ?1",
+        params![id],
+    )
+    .map_err(|e| e.to_string())?;
     tx.execute("DELETE FROM products WHERE id = ?1", params![id])
         .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
@@ -543,7 +604,11 @@ fn remove_product(conn: &mut Connection, id: i64) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn update_product(state: State<AppState>, id: i64, input: ProductInput) -> Result<Product, String> {
+pub fn update_product(
+    state: State<AppState>,
+    id: i64,
+    input: ProductInput,
+) -> Result<Product, String> {
     require_role(&state, MANAGERS)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     update_product_row(&conn, id, input)
@@ -586,7 +651,12 @@ fn update_product_row(conn: &Connection, id: i64, input: ProductInput) -> Result
 
 /// Menambah (delta > 0) atau mengurangi (delta < 0) stok. Stok tidak boleh minus.
 #[tauri::command]
-pub fn adjust_stock(state: State<AppState>, id: i64, delta: i64, note: String) -> Result<Product, String> {
+pub fn adjust_stock(
+    state: State<AppState>,
+    id: i64,
+    delta: i64,
+    note: String,
+) -> Result<Product, String> {
     let user = require_role(&state, MANAGERS)?;
     let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     apply_stock_change(&mut conn, &user.name, id, delta, &note)
@@ -602,7 +672,11 @@ fn apply_stock_change(
     if delta == 0 {
         return Err("Jumlah perubahan tidak boleh nol.".into());
     }
-    let note = if note.trim().is_empty() { "Penyesuaian stok".to_string() } else { note.trim().to_string() };
+    let note = if note.trim().is_empty() {
+        "Penyesuaian stok".to_string()
+    } else {
+        note.trim().to_string()
+    };
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     let changed = tx
         .execute(
@@ -613,7 +687,11 @@ fn apply_stock_change(
         .map_err(|e| e.to_string())?;
     if changed == 0 {
         let exists: bool = tx
-            .query_row("SELECT EXISTS(SELECT 1 FROM products WHERE id = ?1)", params![id], |r| r.get(0))
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM products WHERE id = ?1)",
+                params![id],
+                |r| r.get(0),
+            )
             .map_err(|e| e.to_string())?;
         return Err(if exists {
             "Stok tidak cukup untuk pengurangan ini.".into()
@@ -622,7 +700,11 @@ fn apply_stock_change(
         });
     }
     let stock_after: i64 = tx
-        .query_row("SELECT stock FROM products WHERE id = ?1", params![id], |r| r.get(0))
+        .query_row(
+            "SELECT stock FROM products WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
         .map_err(|e| e.to_string())?;
     tx.execute(
         "INSERT INTO stock_movements (product_id, change, stock_after, note, user_name)
@@ -635,7 +717,10 @@ fn apply_stock_change(
 }
 
 #[tauri::command]
-pub fn list_stock_movements(state: State<AppState>, product_id: i64) -> Result<Vec<StockMovement>, String> {
+pub fn list_stock_movements(
+    state: State<AppState>,
+    product_id: i64,
+) -> Result<Vec<StockMovement>, String> {
     require_role(&state, MANAGERS)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     let mut stmt = conn
@@ -755,7 +840,12 @@ mod tests {
     fn stock_never_goes_negative() {
         let mut conn = test_db();
         let p = insert_product(&mut conn, "Owner", input("KR-01", 3)).unwrap();
-        assert_eq!(apply_stock_change(&mut conn, "Admin", p.id, -2, "Terjual").unwrap().stock, 1);
+        assert_eq!(
+            apply_stock_change(&mut conn, "Admin", p.id, -2, "Terjual")
+                .unwrap()
+                .stock,
+            1
+        );
         assert!(apply_stock_change(&mut conn, "Admin", p.id, -2, "Terlalu banyak").is_err());
         assert_eq!(get_product(&conn, p.id).unwrap().stock, 1);
     }
@@ -766,7 +856,9 @@ mod tests {
         let p = insert_product(&mut conn, "Owner", input("KR-02", 5)).unwrap();
         apply_stock_change(&mut conn, "Admin", p.id, 4, "").unwrap();
         let balances: Vec<(i64, i64)> = conn
-            .prepare("SELECT change, stock_after FROM stock_movements WHERE product_id = ?1 ORDER BY id")
+            .prepare(
+                "SELECT change, stock_after FROM stock_movements WHERE product_id = ?1 ORDER BY id",
+            )
             .unwrap()
             .query_map(params![p.id], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap()
@@ -779,7 +871,9 @@ mod tests {
     fn duplicate_code_and_bad_input_are_rejected() {
         let mut conn = test_db();
         insert_product(&mut conn, "Owner", input("KR-03", 0)).unwrap();
-        let dup = insert_product(&mut conn, "Owner", input("kr-03", 0)).err().unwrap();
+        let dup = insert_product(&mut conn, "Owner", input("kr-03", 0))
+            .err()
+            .unwrap();
         assert_eq!(dup, "Kode produk sudah dipakai.");
         let mut bad = input("KR-04", 0);
         bad.sell_price = -1;
@@ -838,7 +932,10 @@ mod tests {
         let produk = insert_product(&mut conn, "Owner", data).unwrap();
         let mut updated = input("KR-13", 0);
         updated.reseller_price = None;
-        assert_eq!(get_product(&conn, produk.id).unwrap().reseller_price, Some(30_000));
+        assert_eq!(
+            get_product(&conn, produk.id).unwrap().reseller_price,
+            Some(30_000)
+        );
         let hasil = update_product_row(&conn, produk.id, updated).unwrap();
         assert_eq!(hasil.reseller_price, None);
     }
@@ -859,6 +956,17 @@ mod tests {
         assert_eq!(manual.code, "SPR-100");
         let lanjut = insert_product(&mut conn, "Owner", input("", 0)).unwrap();
         assert_eq!(lanjut.code, "RM-0004");
+    }
+
+    #[test]
+    fn online_generated_code_includes_device_suffix() {
+        let mut conn = test_db();
+        let pertama = insert_product_with_suffix(&mut conn, "Owner", input("", 0), "007").unwrap();
+        assert_eq!(pertama.code, "RM-007-0001");
+        let kedua = insert_product_with_suffix(&mut conn, "Owner", input("", 0), "007").unwrap();
+        assert_eq!(kedua.code, "RM-007-0002");
+        let lokal = insert_product(&mut conn, "Owner", input("", 0)).unwrap();
+        assert_eq!(lokal.code, "RM-0001");
     }
 
     #[test]
@@ -888,7 +996,9 @@ mod tests {
         let mesin = insert_category(&conn, "Oli Mesin", Some(oli.id)).unwrap();
         assert_eq!(mesin.parent_id, Some(oli.id));
 
-        let err = insert_category(&conn, "Terlalu dalam", Some(mesin.id)).err().unwrap();
+        let err = insert_category(&conn, "Terlalu dalam", Some(mesin.id))
+            .err()
+            .unwrap();
         assert!(err.contains("Sub-kategori tidak bisa"));
 
         let dup = insert_category(&conn, "oli", None).err().unwrap();

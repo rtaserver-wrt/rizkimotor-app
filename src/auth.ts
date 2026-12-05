@@ -14,6 +14,7 @@ export type AuthUser = {
 
 export type AuthStatus = {
   needsSetup: boolean;
+  requiresSync: boolean;
   user: AuthUser | null;
 };
 

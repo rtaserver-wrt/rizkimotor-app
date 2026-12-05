@@ -1,5 +1,6 @@
 mod auth;
 mod customers;
+mod database;
 mod debts;
 mod printer;
 mod products;
@@ -7,6 +8,7 @@ mod purchases;
 mod reports;
 mod sales;
 mod settings;
+mod sync;
 
 use tauri::Manager;
 
@@ -19,6 +21,7 @@ pub fn run() {
         .setup(|app| {
             let state = auth::AppState::open(app.handle())?;
             app.manage(state);
+            database::start_sync(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -31,7 +34,7 @@ pub fn run() {
             auth::update_user,
             auth::set_user_active,
             auth::change_my_password,
-        auth::update_my_avatar,
+            auth::update_my_avatar,
             products::list_categories,
             products::create_category,
             products::update_category,
@@ -68,6 +71,13 @@ pub fn run() {
             reports::save_report_csv,
             reports::open_report_folder,
             reports::reset_sales_history,
+            database::database_status,
+            database::database_config,
+            database::database_test,
+            database::database_save,
+            database::database_sync_now,
+            database::database_retry_failed,
+            database::database_schema_sql,
             settings::get_settings,
             settings::save_settings,
             settings::list_printers,

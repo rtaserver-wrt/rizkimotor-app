@@ -1,0 +1,832 @@
+use crate::auth::{AppState, Role};
+use crate::sync;
+use base64::Engine;
+use reqwest::blocking::Client;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::Path;
+use std::time::Duration;
+use tauri::{AppHandle, Manager, State};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DatabaseConfig {
+    #[serde(default = "default_mode")]
+    pub mode: String,
+    #[serde(default)]
+    pub supabase_url: String,
+    #[serde(default)]
+    pub supabase_key: String,
+    #[serde(default)]
+    pub store_id: String,
+    #[serde(default)]
+    pub store_name: String,
+    #[serde(default)]
+    pub device_id: String,
+    #[serde(default)]
+    pub device_name: String,
+    #[serde(default)]
+    pub device_code: String,
+    #[serde(default)]
+    pub configured: bool,
+    /// Perangkat ini bergabung ke toko yang sudah ada, bukan membuat toko baru.
+    #[serde(default)]
+    pub joined: bool,
+}
+
+fn default_mode() -> String {
+    "local".into()
+}
+
+impl DatabaseConfig {
+    pub fn is_online(&self) -> bool {
+        self.mode == "supabase"
+    }
+
+    pub fn blank() -> Self {
+        Self {
+            mode: default_mode(),
+            supabase_url: String::new(),
+            supabase_key: String::new(),
+            store_id: String::new(),
+            store_name: String::new(),
+            device_id: uuid::Uuid::new_v4().to_string(),
+            device_name: default_device_name(),
+            device_code: format!("{:03}", random_slot()),
+            configured: false,
+            joined: false,
+        }
+    }
+
+    pub fn normalize(&mut self) {
+        self.mode = if self.mode == "supabase" {
+            "supabase".into()
+        } else {
+            "local".into()
+        };
+        self.supabase_url = self.supabase_url.trim().trim_end_matches('/').to_string();
+        self.supabase_key = self.supabase_key.trim().to_string();
+        self.store_id = self.store_id.trim().to_lowercase();
+        if let Ok(id) = uuid::Uuid::parse_str(&self.store_id) {
+            self.store_id = id.to_string();
+        }
+        self.store_name = self.store_name.trim().to_string();
+        if self.device_id.trim().is_empty() {
+            self.device_id = uuid::Uuid::new_v4().to_string();
+        }
+        if self.device_name.trim().is_empty() {
+            self.device_name = default_device_name();
+        }
+        if self.device_code.trim().is_empty() {
+            self.device_code = format!("{:03}", random_slot());
+        }
+    }
+}
+
+fn default_device_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "Perangkat ini".into())
+}
+
+fn random_slot() -> u16 {
+    use rand_core::RngCore;
+    (rand_core::OsRng.next_u32() & 0x0fff) as u16
+}
+
+/// Memuat konfigurasi database. Instalasi lama otomatis memakai mode lokal.
+pub fn load_or_create(path: &Path, has_users: bool) -> Result<DatabaseConfig, String> {
+    let mut cfg = if path.exists() {
+        let raw = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        serde_json::from_str::<DatabaseConfig>(&raw)
+            .map_err(|e| format!("Konfigurasi database rusak: {e}"))?
+    } else {
+        DatabaseConfig::blank()
+    };
+    cfg.normalize();
+    if !path.exists() && has_users {
+        cfg.configured = true;
+        cfg.mode = "local".into();
+        save_to_path(path, &cfg)?;
+    }
+    Ok(cfg)
+}
+
+pub fn save_to_path(path: &Path, cfg: &DatabaseConfig) -> Result<(), String> {
+    let raw = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, raw).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseStatus {
+    pub configured: bool,
+    pub mode: String,
+    pub store_id: String,
+    pub store_name: String,
+    pub device_id: String,
+    pub device_name: String,
+    pub supabase_url: String,
+    pub has_key: bool,
+    pub joined: bool,
+    pub sync: sync::SyncStatus,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseConfigView {
+    pub mode: String,
+    pub supabase_url: String,
+    pub supabase_key: String,
+    pub store_id: String,
+    pub store_name: String,
+    pub device_id: String,
+    pub device_name: String,
+}
+
+fn status_from(state: &AppState) -> Result<DatabaseStatus, String> {
+    let cfg = state
+        .database
+        .lock()
+        .map_err(|_| "Konfigurasi database tidak tersedia.")?
+        .clone();
+    let sync = state
+        .sync
+        .lock()
+        .map_err(|_| "Status sinkronisasi tidak tersedia.")?
+        .clone();
+    let (pending, failed) = state
+        .db
+        .lock()
+        .ok()
+        .map(|conn| {
+            let pending = conn
+                .query_row("SELECT COUNT(*) FROM sync_outbox", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap_or(0);
+            let failed = conn
+                .query_row("SELECT COUNT(*) FROM sync_errors", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap_or(0);
+            (pending, failed)
+        })
+        .unwrap_or((0, 0));
+    Ok(DatabaseStatus {
+        configured: cfg.configured,
+        mode: cfg.mode,
+        store_id: cfg.store_id,
+        store_name: cfg.store_name,
+        device_id: cfg.device_id,
+        device_name: cfg.device_name,
+        supabase_url: cfg.supabase_url,
+        has_key: !cfg.supabase_key.is_empty(),
+        joined: cfg.joined,
+        sync: sync::SyncStatus {
+            pending,
+            failed,
+            ..sync
+        },
+    })
+}
+
+#[tauri::command]
+pub fn database_status(state: State<AppState>) -> Result<DatabaseStatus, String> {
+    let mut status = status_from(&state)?;
+    if is_setup_or_owner(&state).is_err() {
+        // ID toko adalah kunci akses data. Jangan tampilkan ke sesi non-Owner.
+        status.store_id.clear();
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn database_schema_sql() -> String {
+    include_str!("../../supabase/schema.sql").to_string()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseTestInput {
+    pub supabase_url: String,
+    pub supabase_key: String,
+    pub store_id: Option<String>,
+    #[serde(default)]
+    pub allow_empty: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseTestResult {
+    pub ok: bool,
+    pub schema_ready: bool,
+    pub message: String,
+    pub project_ref: String,
+    pub store_id: String,
+}
+
+pub fn validate_url(raw: &str) -> Result<String, String> {
+    let value = raw.trim().trim_end_matches('/');
+    let parsed = url::Url::parse(value).map_err(|_| "URL Supabase tidak valid.".to_string())?;
+    match parsed.scheme() {
+        "https" => {}
+        "http" if matches!(parsed.host_str(), Some("localhost") | Some("127.0.0.1")) => {}
+        _ => return Err("URL harus memakai https.".into()),
+    }
+    if parsed.host_str().unwrap_or_default().is_empty() {
+        return Err("URL Supabase tidak valid.".into());
+    }
+    if parsed.path() != "/" {
+        return Err("URL hanya sampai alamat proyek, tanpa /rest/v1 atau path lain.".into());
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("URL proyek tidak boleh memuat query atau fragment.".into());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("URL proyek tidak boleh memuat username/password.".into());
+    }
+    Ok(value.to_string())
+}
+
+fn project_ref(url: &str) -> String {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| h.split('.').next().unwrap_or(h).to_string())
+        })
+        .unwrap_or_default()
+}
+
+/// Publishable/secret key baru bukan JWT, jadi hanya boleh dikirim lewat
+/// header apikey. Anon/service_role JWT lama tetap memakai Bearer.
+pub(crate) fn with_key_headers(
+    request: reqwest::blocking::RequestBuilder,
+    key: &str,
+) -> reqwest::blocking::RequestBuilder {
+    let request = request.header("apikey", key);
+    if key.starts_with("sb_") {
+        request
+    } else {
+        request.header("Authorization", format!("Bearer {key}"))
+    }
+}
+
+pub(crate) fn looks_like_service_role(key: &str) -> bool {
+    if key.starts_with("sb_secret_") {
+        return true;
+    }
+    let parts: Vec<&str> = key.split('.').collect();
+    if parts.len() == 3 {
+        let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(parts[1])
+            .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(parts[1]))
+            .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(parts[1]))
+            .or_else(|_| base64::engine::general_purpose::STANDARD.decode(parts[1]));
+        if let Ok(bytes) = decoded
+            && let Ok(v) = serde_json::from_slice::<Value>(&bytes)
+        {
+            return v.get("role").and_then(Value::as_str) == Some("service_role");
+        }
+    }
+    false
+}
+
+pub fn test_connection(
+    url: &str,
+    key: &str,
+    store_id: &str,
+    allow_empty: bool,
+) -> DatabaseTestResult {
+    // ID toko yang diuji selalu dikembalikan agar UI bisa menolak hasil tes basi.
+    let mut result = probe(url, key, store_id, allow_empty);
+    if let Ok(id) = uuid::Uuid::parse_str(store_id.trim()) {
+        result.store_id = id.to_string();
+    }
+    result
+}
+
+fn probe(url: &str, key: &str, store_id: &str, allow_empty: bool) -> DatabaseTestResult {
+    let url = match validate_url(url) {
+        Ok(v) => v,
+        Err(message) => {
+            return DatabaseTestResult {
+                ok: false,
+                schema_ready: false,
+                message,
+                project_ref: String::new(),
+                store_id: String::new(),
+            };
+        }
+    };
+    let key = key.trim();
+    if key.is_empty() {
+        return DatabaseTestResult {
+            ok: false,
+            schema_ready: false,
+            message: "Publishable/anon key wajib diisi.".into(),
+            project_ref: project_ref(&url),
+            store_id: store_id.trim().to_string(),
+        };
+    }
+    if looks_like_service_role(key) {
+        return DatabaseTestResult {
+            ok: false,
+            schema_ready: false,
+            message:
+                "Jangan memakai service_role/secret key di aplikasi. Gunakan publishable/anon key."
+                    .into(),
+            project_ref: project_ref(&url),
+            store_id: store_id.trim().to_string(),
+        };
+    }
+    let client = match Client::builder().timeout(Duration::from_secs(15)).build() {
+        Ok(c) => c,
+        Err(e) => {
+            return DatabaseTestResult {
+                ok: false,
+                schema_ready: false,
+                message: e.to_string(),
+                project_ref: project_ref(&url),
+                store_id: store_id.trim().to_string(),
+            };
+        }
+    };
+    let mut request = with_key_headers(
+        client
+            .get(format!("{url}/rest/v1/rizkimotor_events"))
+            .query(&[("select", "id"), ("limit", "1")]),
+        key,
+    );
+    let store = if store_id.trim().is_empty() {
+        String::new()
+    } else {
+        match uuid::Uuid::parse_str(store_id.trim()) {
+            Ok(id) => id.to_string(),
+            Err(_) => {
+                return DatabaseTestResult {
+                    ok: false,
+                    schema_ready: false,
+                    message: "ID toko harus berupa UUID yang valid.".into(),
+                    project_ref: project_ref(&url),
+                    store_id: store_id.trim().to_string(),
+                };
+            }
+        }
+    };
+    let checking_store = !store.is_empty();
+    if checking_store {
+        request = request
+            .query(&[("store_id", format!("eq.{store}"))])
+            .header("x-store-id", store);
+        if !allow_empty {
+            // Bergabung hanya boleh jika akun pengguna sudah pernah tersinkron,
+            // bukan sekadar ada produk/transaksi lama.
+            request = request.query(&[("entity", "eq.users"), ("op", "eq.upsert")]);
+        }
+    }
+    match request.send() {
+        Ok(resp) => {
+            let code = resp.status().as_u16();
+            if (200..300).contains(&code) {
+                let body = resp.text().unwrap_or_default();
+                let has_event = serde_json::from_str::<Vec<serde_json::Value>>(&body)
+                    .map(|rows| !rows.is_empty())
+                    .unwrap_or(false);
+                if checking_store && !has_event && !allow_empty {
+                    DatabaseTestResult {
+                        ok: false,
+                        schema_ready: true,
+                        message: "Tabel siap, tetapi akun pengguna toko ini belum tersinkron. Pastikan perangkat pertama sudah membuat Owner dan sinkronisasi awalnya selesai.".into(),
+                        project_ref: project_ref(&url),
+                        store_id: store_id.trim().to_string(),
+                    }
+                } else if checking_store && !has_event {
+                    DatabaseTestResult {
+                        ok: true,
+                        schema_ready: true,
+                        message: "Tabel siap. Proyek ini belum punya data untuk toko tersebut."
+                            .into(),
+                        project_ref: project_ref(&url),
+                        store_id: store_id.trim().to_string(),
+                    }
+                } else {
+                    DatabaseTestResult {
+                        ok: true,
+                        schema_ready: true,
+                        message: "Terhubung. Tabel sinkronisasi siap.".into(),
+                        project_ref: project_ref(&url),
+                        store_id: store_id.trim().to_string(),
+                    }
+                }
+            } else if code == 404 || code == 400 {
+                DatabaseTestResult { ok: true, schema_ready: false, message: "Proyek terhubung, tetapi tabel sinkronisasi belum dibuat. Jalankan SQL skema di Supabase SQL Editor.".into(), project_ref: project_ref(&url), store_id: store_id.trim().to_string() }
+            } else if code == 401 || code == 403 {
+                DatabaseTestResult {
+                    ok: false,
+                    schema_ready: false,
+                    message:
+                        "Key ditolak Supabase. Pastikan memakai publishable/anon key yang benar."
+                            .into(),
+                    project_ref: project_ref(&url),
+                    store_id: store_id.trim().to_string(),
+                }
+            } else {
+                let body = resp.text().unwrap_or_default();
+                DatabaseTestResult {
+                    ok: false,
+                    schema_ready: false,
+                    message: format!(
+                        "Supabase membalas HTTP {code}. {}",
+                        body.chars().take(180).collect::<String>()
+                    ),
+                    project_ref: project_ref(&url),
+                    store_id: store_id.trim().to_string(),
+                }
+            }
+        }
+        Err(e) => DatabaseTestResult {
+            ok: false,
+            schema_ready: false,
+            message: format!("Tidak dapat terhubung: {e}"),
+            project_ref: project_ref(&url),
+            store_id: store_id.trim().to_string(),
+        },
+    }
+}
+
+#[tauri::command]
+pub fn database_test(
+    state: State<AppState>,
+    input: DatabaseTestInput,
+) -> Result<DatabaseTestResult, String> {
+    is_setup_or_owner(&state)?;
+    Ok(test_connection(
+        &input.supabase_url,
+        &input.supabase_key,
+        input.store_id.as_deref().unwrap_or_default(),
+        input.allow_empty,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseSaveInput {
+    pub mode: String,
+    pub supabase_url: Option<String>,
+    pub supabase_key: Option<String>,
+    pub store_id: Option<String>,
+    pub store_name: Option<String>,
+}
+
+fn is_setup_or_owner(state: &AppState) -> Result<(), String> {
+    let count: i64 = state
+        .db
+        .lock()
+        .map_err(|_| "Database tidak tersedia.")?
+        .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if count == 0 {
+        return Ok(());
+    }
+    let session = state.session.lock().map_err(|_| "Sesi tidak tersedia.")?;
+    match session.as_ref() {
+        Some(user) if user.role == Role::Owner => Ok(()),
+        _ => Err("Hanya Owner yang dapat mengubah koneksi database.".into()),
+    }
+}
+
+fn has_business_data(conn: &rusqlite::Connection) -> bool {
+    ["sales", "products", "customers", "purchase_orders"]
+        .iter()
+        .any(|table| {
+            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap_or(0)
+                > 0
+        })
+}
+
+#[tauri::command]
+pub fn database_save(
+    state: State<AppState>,
+    input: DatabaseSaveInput,
+) -> Result<DatabaseStatus, String> {
+    is_setup_or_owner(&state)?;
+    let mut cfg = state
+        .database
+        .lock()
+        .map_err(|_| "Konfigurasi database tidak tersedia.")?
+        .clone();
+    let previous_store = cfg.store_id.clone();
+    let mode = if input.mode == "supabase" {
+        "supabase"
+    } else {
+        "local"
+    };
+    let mut project_changed = false;
+    if mode == "supabase" {
+        let url = validate_url(input.supabase_url.as_deref().unwrap_or(&cfg.supabase_url))?;
+        let supplied_key = input.supabase_key.as_deref().unwrap_or("").trim();
+        if !supplied_key.is_empty() {
+            if looks_like_service_role(supplied_key) {
+                return Err("Jangan memakai service_role/secret key di aplikasi. Gunakan publishable/anon key.".into());
+            }
+            cfg.supabase_key = supplied_key.to_string();
+        }
+        if cfg.supabase_key.is_empty() {
+            return Err("Publishable/anon key wajib diisi.".into());
+        }
+        let requested_store = match input.store_id.as_deref().unwrap_or("").trim() {
+            "" => String::new(),
+            value => uuid::Uuid::parse_str(value)
+                .map(|id| id.to_string())
+                .map_err(|_| "ID toko harus berupa UUID yang valid.".to_string())?,
+        };
+        let next_store = if requested_store.is_empty() {
+            if cfg.store_id.is_empty() {
+                uuid::Uuid::new_v4().to_string()
+            } else {
+                cfg.store_id.clone()
+            }
+        } else {
+            requested_store.clone()
+        };
+        if cfg.store_id != next_store {
+            let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+            let local_users: i64 = conn
+                .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+                .unwrap_or(0);
+            let has_data = local_users > 0 || has_business_data(&conn);
+            if has_data && !cfg.store_id.is_empty() {
+                return Err("Toko tidak bisa diganti karena perangkat ini sudah punya data. Buat cadangan/reset terlebih dahulu.".into());
+            }
+            if has_data && cfg.store_id.is_empty() && !requested_store.is_empty() {
+                return Err("Perangkat ini sudah punya data lokal. Untuk bergabung ke toko online yang sudah ada, gunakan instalasi baru; atau kosongkan ID toko untuk membuat toko online baru dari data ini.".into());
+            }
+        }
+        if cfg.store_id.is_empty() || cfg.store_id != next_store {
+            cfg.joined = !requested_store.is_empty();
+        }
+        project_changed = !cfg.supabase_url.is_empty() && cfg.supabase_url != url;
+        cfg.supabase_url = url;
+        cfg.store_id = next_store;
+        cfg.store_name = input
+            .store_name
+            .as_deref()
+            .unwrap_or(&cfg.store_name)
+            .trim()
+            .to_string();
+        cfg.mode = "supabase".into();
+    } else {
+        cfg.mode = "local".into();
+    }
+    cfg.configured = true;
+    cfg.normalize();
+    // Tahan sync lock agar event proyek/store lama tidak masuk saat konfigurasi
+    // sedang direset dan snapshot baru sedang dibuat.
+    let sync_guard = state
+        .sync_lock
+        .try_lock()
+        .map_err(|_| "Sinkronisasi sedang berjalan. Coba lagi setelah selesai.".to_string())?;
+    if cfg.is_online() && (project_changed || previous_store != cfg.store_id) {
+        let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+        sync::reset_remote_state(&conn, &cfg.store_id)?;
+    }
+    save_to_path(&state.config_path, &cfg)?;
+    {
+        let mut guard = state
+            .database
+            .lock()
+            .map_err(|_| "Konfigurasi database tidak tersedia.")?;
+        *guard = cfg.clone();
+    }
+    {
+        let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+        sync::prepare(&conn, &cfg)?;
+        if cfg.is_online() {
+            sync::seed_snapshot(&mut conn, &cfg)?;
+        }
+    }
+    {
+        let mut status = state
+            .sync
+            .lock()
+            .map_err(|_| "Status sinkronisasi tidak tersedia.")?;
+        status.state = if cfg.is_online() {
+            "idle".into()
+        } else {
+            "local".into()
+        };
+        status.last_error = None;
+    }
+    drop(sync_guard);
+    // Sinkronisasi awal dijalankan thread latar belakang agar penyimpanan
+    // konfigurasi tidak menunggu unggahan data besar.
+    status_from(&state)
+}
+
+#[tauri::command]
+pub fn database_config(state: State<AppState>) -> Result<DatabaseConfigView, String> {
+    is_setup_or_owner(&state)?;
+    let cfg = state
+        .database
+        .lock()
+        .map_err(|_| "Konfigurasi database tidak tersedia.")?
+        .clone();
+    Ok(DatabaseConfigView {
+        mode: cfg.mode,
+        supabase_url: cfg.supabase_url,
+        supabase_key: cfg.supabase_key,
+        store_id: cfg.store_id,
+        store_name: cfg.store_name,
+        device_id: cfg.device_id,
+        device_name: cfg.device_name,
+    })
+}
+
+#[tauri::command]
+pub fn database_retry_failed(state: State<AppState>) -> Result<DatabaseStatus, String> {
+    is_setup_or_owner(&state)?;
+    let cfg = state
+        .database
+        .lock()
+        .map_err(|_| "Konfigurasi database tidak tersedia.")?
+        .clone();
+    if !cfg.is_online() {
+        return Err("Mode database masih lokal.".into());
+    }
+    let sync_guard = state
+        .sync_lock
+        .try_lock()
+        .map_err(|_| "Sinkronisasi sedang berjalan. Coba lagi setelah selesai.".to_string())?;
+    {
+        let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+        sync::retry_failed_events(&conn, &cfg)?;
+    }
+    drop(sync_guard);
+    sync::sync_once(&state, &cfg)?;
+    status_from(&state)
+}
+
+#[tauri::command]
+pub fn database_sync_now(state: State<AppState>) -> Result<DatabaseStatus, String> {
+    is_setup_or_owner(&state)?;
+    let cfg = state
+        .database
+        .lock()
+        .map_err(|_| "Konfigurasi database tidak tersedia.")?
+        .clone();
+    if !cfg.is_online() {
+        return Err("Mode database masih lokal.".into());
+    }
+    sync::sync_once(&state, &cfg)?;
+    status_from(&state)
+}
+
+/// Menjalankan sinkronisasi latar belakang tanpa memblokir UI.
+pub fn start_sync(app: AppHandle) {
+    std::thread::spawn(move || {
+        loop {
+            let state = app.state::<AppState>();
+            let cfg = match state.database.lock() {
+                Ok(guard) => guard.clone(),
+                Err(_) => {
+                    std::thread::sleep(Duration::from_secs(4));
+                    continue;
+                }
+            };
+            if cfg.is_online() && cfg.configured {
+                if crate::database::looks_like_service_role(&cfg.supabase_key) {
+                    // Pesan jelas di Pengaturan; tidak mencoba terus-menerus.
+                    if let Ok(mut status) = state.sync.lock() {
+                        status.state = "error".into();
+                        status.last_error = Some(
+                            "Kunci database tidak valid. Gunakan publishable/anon key, bukan service_role."
+                                .into(),
+                        );
+                    }
+                } else {
+                    let _ = sync::sync_once(&state, &cfg);
+                }
+            }
+            std::thread::sleep(Duration::from_secs(4));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine;
+
+    #[test]
+    fn validates_urls() {
+        assert_eq!(
+            validate_url("https://example.supabase.co/").unwrap(),
+            "https://example.supabase.co"
+        );
+        assert!(validate_url("http://localhost:54321").is_ok());
+        assert!(validate_url("http://example.com").is_err());
+        assert!(validate_url("not a url").is_err());
+        assert!(validate_url("https://example.supabase.co/rest/v1").is_err());
+        assert!(validate_url("https://example.supabase.co?x=1").is_err());
+        assert!(validate_url("https://user:pass@example.supabase.co").is_err());
+    }
+
+    #[test]
+    fn rejects_service_role_keys() {
+        assert!(looks_like_service_role("sb_secret_abc"));
+        let payload =
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"role":"service_role"}"#);
+        assert!(looks_like_service_role(&format!("aaa.{payload}.bbb")));
+        let anon = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"role":"anon"}"#);
+        assert!(!looks_like_service_role(&format!("aaa.{anon}.bbb")));
+        let padded = base64::engine::general_purpose::STANDARD.encode(r#"{"role":"service_role"}"#);
+        assert!(looks_like_service_role(&format!("aaa.{padded}.bbb")));
+    }
+
+    #[test]
+    fn publishable_key_avoids_bearer_header() {
+        let client = Client::builder().build().unwrap();
+        let request = with_key_headers(
+            client.get("https://example.supabase.co/rest/v1/rizkimotor_events"),
+            "sb_publishable_test",
+        )
+        .build()
+        .unwrap();
+        assert_eq!(
+            request.headers().get("apikey").unwrap(),
+            "sb_publishable_test"
+        );
+        assert!(
+            request
+                .headers()
+                .get(reqwest::header::AUTHORIZATION)
+                .is_none()
+        );
+
+        let request = with_key_headers(
+            client.get("https://example.supabase.co/rest/v1/rizkimotor_events"),
+            "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.signature",
+        )
+        .build()
+        .unwrap();
+        assert_eq!(
+            request
+                .headers()
+                .get(reqwest::header::AUTHORIZATION)
+                .unwrap(),
+            "Bearer eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.signature"
+        );
+    }
+
+    #[test]
+    fn legacy_install_becomes_local() {
+        let path =
+            std::env::temp_dir().join(format!("rizkimotor-db-{}.json", uuid::Uuid::new_v4()));
+        let cfg = load_or_create(&path, true).unwrap();
+        assert!(cfg.configured);
+        assert_eq!(cfg.mode, "local");
+        assert!(path.exists());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn fresh_install_needs_setup() {
+        let path =
+            std::env::temp_dir().join(format!("rizkimotor-db-{}.json", uuid::Uuid::new_v4()));
+        let cfg = load_or_create(&path, false).unwrap();
+        assert!(!cfg.configured);
+        assert_eq!(cfg.mode, "local");
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn store_id_is_canonical_uuid() {
+        let mut cfg = DatabaseConfig::blank();
+        cfg.store_id = "  AABBCCDDEEFF00112233445566778899  ".into();
+        cfg.normalize();
+        assert_eq!(cfg.store_id, "aabbccdd-eeff-0011-2233-445566778899");
+    }
+
+    #[test]
+    fn rejects_invalid_connection_input() {
+        let result = test_connection("not a url", "anon", "", false);
+        assert!(!result.ok);
+        let result = test_connection("https://example.supabase.co", "sb_secret_x", "", false);
+        assert!(!result.ok);
+    }
+}

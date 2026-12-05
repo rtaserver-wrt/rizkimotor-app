@@ -6,6 +6,7 @@ import { humanError } from "../errors";
 import { reportsApi } from "../reports";
 import { ErrorState, Modal, useToast } from "../ui";
 import UpdateSection from "./UpdateSection";
+import DatabaseSettingsSection from "./DatabaseSettings";
 
 type DetectState =
   | { kind: "idle" }
@@ -262,6 +263,8 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
             </label>
           </div>
         </section>
+
+        <DatabaseSettingsSection isOwner={user.role === "owner"} />
 
         <section className="card card-pad">
           <h3 className="section-title" style={{ marginBottom: "0.7rem" }}><IconPrint size={14} /> Printer Thermal</h3>

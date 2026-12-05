@@ -159,7 +159,7 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
   switch (cmd) {
     case "auth_status": {
       const saved = Number(localStorage.getItem("rizkimotor.dev-session") ?? 0);
-      return { needsSetup: false, user: users.find((user) => user.id === saved) ?? users[0] };
+      return { needsSetup: false, requiresSync: false, user: users.find((user) => user.id === saved) ?? users[0] };
     }
     case "login":
       if (a.remember) localStorage.setItem("rizkimotor.dev-session", String(users[0].id));
@@ -173,6 +173,22 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       me.avatar = a.avatar ?? null;
       return me;
     }
+    case "database_status":
+      return {
+        configured: true, mode: "local", storeId: "", storeName: "", deviceId: "dev-device",
+        deviceName: "Dev Device", supabaseUrl: "", hasKey: false, joined: false,
+        sync: { state: "local", lastSync: null, pending: 0, failed: 0, lastError: null, schemaReady: false },
+      };
+    case "database_config":
+      return { mode: "local", supabaseUrl: "", supabaseKey: "", storeId: "", storeName: "", deviceId: "dev-device", deviceName: "Dev Device" };
+    case "database_test":
+      return { ok: true, schemaReady: true, message: "Mock: koneksi siap.", projectRef: "mock", storeId: a.input?.storeId ?? "" };
+    case "database_sync_now":
+    case "database_retry_failed":
+    case "database_save":
+      return invoke("database_status", args);
+    case "database_schema_sql":
+      return "-- mock schema";
     case "list_users": return users;
     case "create_user":
       users.push({ id: nextId++, name: a.input.name, username: a.input.username, role: a.input.role, active: true });

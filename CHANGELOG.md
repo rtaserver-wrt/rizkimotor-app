@@ -5,6 +5,35 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Ditambahkan
+
+- Langkah pemilihan database pada instalasi baru, sebelum pembuatan akun Owner: **SQLite lokal** (default, offline penuh) atau **Supabase online**.
+- Sinkronisasi Supabase antar perangkat memakai event log: trigger SQLite mencatat perubahan ke `sync_outbox`, aplikasi mengirim/mengambil event setiap 4 detik, dan konflik ID diselesaikan dengan upsert. Perubahan tertunda pada baris yang sama digabung agar urutan update/hapus tetap benar.
+- Halaman **Pengaturan > Database** untuk melihat status sinkronisasi, menguji koneksi, menyinkronkan manual, menyalin ID toko, dan mengubah koneksi (khusus Owner).
+- Skema Supabase siap tempel di `supabase/schema.sql`, lengkap dengan RLS berbasis `x-store-id`; panduan ada di `supabase/README.md`.
+- Layar **Mengambil data toko** saat perangkat kedua belum memiliki akun, sehingga tidak membuat Owner duplikat sebelum sinkronisasi awal selesai.
+
+### Diubah
+
+- ID baris baru memakai slot perangkat dan bagian acak agar tidak bertabrakan antar perangkat. Saat memakai ID toko, kode produk otomatis menjadi `RM-{kode perangkat}-0001`, nomor surat pesanan `PO-{tanggal}-{kode perangkat}-0001`, dan nomor invoice mendapat akhiran kode perangkat.
+- Stok disimpan sebagai `stock_base` + total `stock_movements`; setelah menerima event pergerakan stok, stok dihitung ulang dan dibatasi minimal nol. Event produk yang datang terlambat tidak menimpa stok hasil hitung ulang.
+- Event yang gagal diterapkan dicatat dan dapat diulang lewat **Terapkan ulang event gagal** di Pengaturan > Database; cursor dimundurkan agar event diproses ulang berurutan.
+- Sinkronisasi awal mengirim dan mengambil beberapa batch per putaran; pembuatan Owner di perangkat pertama menunggu outbox kosong dan tidak ada event gagal.
+- Cursor sinkronisasi memakai pasangan waktu server dan ID event agar event dengan waktu server sama tidak terlewat.
+- Tes koneksi menolak ID toko yang belum punya akun pengguna tersinkron, sehingga salah ketik saat bergabung tidak membuat Owner duplikat; pemilik toko tetap dapat memindahkan proyek dengan ID toko yang sama.
+- Perubahan konfigurasi database ditolak dengan pesan jelas saat sinkronisasi sedang berjalan, bukan menunggu tanpa batas.
+- Database lokal murni tidak menumpuk outbox; pencatatan perubahan aktif saat mode online, atau saat toko online pernah disiapkan lalu dipakai offline.
+- Pengulangan event gagal memutar ulang event perangkat ini juga agar perubahan lokal yang lebih baru tidak tertimpa event perangkat lain.
+- Batch outbox dibatasi ukuran; bila Supabase menolak karena body terlalu besar, gambar/avatar dilewati agar data lain tetap tersinkron.
+- Publishable key dikirim lewat header `apikey`; URL proyek menolak path, query, dan kredensial.
+- Penerapan event remote berhenti bila ada perubahan lokal baru yang belum terkirim, dan thread latar belakang menampilkan peringatan (bukan mencoba terus) bila key yang tersimpan ternyata service_role/secret.
+
+### Catatan
+
+- Mode Supabase memerlukan tabel dari `supabase/schema.sql`. Tanpa tabel tersebut, tes koneksi menampilkan instruksi dan sinkronisasi tidak diaktifkan.
+- Hanya publishable/anon key yang boleh dimasukkan ke aplikasi. Service role/secret key ditolak.
+- ID toko berfungsi sebagai kunci akses data toko dan hanya ditampilkan pada sesi Owner atau sebelum akun pertama dibuat.
+
 ## [0.2.6] - 2026-12-05
 
 ### Diubah

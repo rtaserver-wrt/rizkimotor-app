@@ -20,7 +20,7 @@ Build rilis **belum ditandatangani** (unsigned). Tidak ada sertifikat code signi
 - Login dengan peran **Owner**, **Admin**, dan **Pegawai**; menu menyesuaikan peran. Sesi tersimpan sehingga tidak perlu login ulang setiap membuka aplikasi.
 - Dashboard: ringkasan pendapatan, grafik penjualan 7 hari, stok menipis, produk terlaris, dan transaksi terakhir.
 - POS/Kasir: pencarian nama/kode, filter kategori, harga normal & reseller, item manual, diskon, pembayaran tunai/QRIS/transfer/kartu, serta utang pelanggan.
-- Produk: CRUD, gambar, stok minimum, penyesuaian stok, riwayat pergerakan stok, dan kode otomatis `RM-0001` bila SKU dikosongkan.
+- Produk: CRUD, gambar, stok minimum, penyesuaian stok, riwayat pergerakan stok, dan kode otomatis `RM-0001` — atau `RM-{kode perangkat}-0001` saat memakai ID toko — bila SKU dikosongkan.
 - **Daftar Belanja / Surat Pesanan supplier**: menambahkan barang yang habis atau menipis (otomatis dari stok minimum) maupun barang manual, mengatur jumlah dan harga estimasi, menyimpan draft, menandai sudah dipesan, menerima barang untuk menambah stok, serta mencetak surat pesanan A4/PDF dengan identitas supplier dan kolom tanda tangan.
 - Kategori dua tingkat (kategori & sub-kategori) beserta jumlah produk.
 - Cetak barcode Code128 dan label barcode; opsi cetak harga normal (Rp) dan/atau kode harga normal/reseller (A=0 sampai J=9; deretan nol disingkat, mis. 100000 menjadi BA5).
@@ -32,6 +32,7 @@ Build rilis **belum ditandatangani** (unsigned). Tidak ada sertifikat code signi
 - Pelanggan dan utang piutang: pembayaran sebagian, status lunas, total outstanding.
 - Pengguna: tambah, edit, reset password, foto profil, aktif/nonaktifkan akun.
 - Pengaturan toko, logo toko pada struk, printer thermal (Windows spooler atau jaringan IP:9100), lebar kertas 58/80 mm, cetak otomatis, dan ganti password.
+- **Database offline-first**: SQLite menjadi penyimpanan default dan tetap bekerja tanpa internet. Mode **Supabase online** opsional menyinkronkan data antar perangkat lewat event log, dengan antrean lokal saat koneksi putus.
 
 ## Hak akses
 
@@ -85,6 +86,18 @@ Hasil build ada di `src-tauri/target/release/bundle/` (atau `src-tauri/target/<t
 - Windows: `.exe` (NSIS) dan `.msi`
 - macOS: `.dmg`
 - Linux: `.AppImage`, `.deb`, dan `.rpm`
+
+## Database
+
+Instalasi baru memilih database sebelum membuat akun Owner: **SQLite lokal** (default, offline penuh) atau **Supabase online** (sinkron antar perangkat). Instalasi lama otomatis memakai SQLite lokal; koneksi online dapat diaktifkan dari **Pengaturan > Database**.
+
+Untuk mode Supabase, jalankan [`supabase/schema.sql`](supabase/schema.sql) sekali di SQL Editor proyek, lalu isi Project URL dan publishable/anon key di aplikasi. Perangkat pertama membuat ID toko; perangkat lain memasukkan ID toko yang sama. Perangkat lain baru dapat bergabung setelah perangkat pertama menyelesaikan pembuatan Owner dan sinkronisasi awal; tes koneksi menolak ID toko yang belum punya akun pengguna tersinkron. Perangkat yang sudah berisi data lokal dapat membuat toko online baru dari data itu, tetapi tidak dapat bergabung ke toko online lain yang sudah ada—gunakan instalasi baru untuk bergabung. Panduan lengkap, keamanan RLS, dan batasan sinkronisasi ada di [`supabase/README.md`](supabase/README.md).
+
+Proyek Supabase paket gratis dijeda setelah sekitar seminggu tanpa aktivitas; pulihkan dari dashboard Supabase, lalu data perangkat tersinkron lagi. SQLite lokal tetap menyimpan semua data selama proyek dijeda.
+
+ID toko adalah kunci akses data dan hanya ditampilkan pada sesi Owner atau sebelum akun pertama dibuat. Jangan membagikannya ke luar toko. Hanya publishable/anon key yang boleh disimpan; service role/secret key selalu ditolak.
+
+Jangan pernah memakai atau menyimpan `service_role`, `sb_secret_*`, atau JWT secret di aplikasi desktop. Kunci tersebut hanya untuk server.
 
 ## Rilis
 

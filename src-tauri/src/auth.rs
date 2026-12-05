@@ -53,6 +53,7 @@ pub struct AuthUser {
 #[serde(rename_all = "camelCase")]
 pub struct AuthStatus {
     pub needs_setup: bool,
+    pub requires_sync: bool,
     pub user: Option<AuthUser>,
 }
 
@@ -68,6 +69,10 @@ pub struct NewUser {
 pub struct AppState {
     pub(crate) db: Mutex<Connection>,
     pub(crate) session: Mutex<Option<AuthUser>>,
+    pub(crate) database: Mutex<crate::database::DatabaseConfig>,
+    pub(crate) sync: Mutex<crate::sync::SyncStatus>,
+    pub(crate) sync_lock: Mutex<()>,
+    pub(crate) config_path: PathBuf,
     token: Mutex<Option<String>>,
     token_file: PathBuf,
 }
@@ -76,7 +81,7 @@ impl AppState {
     pub fn open(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
         let dir = app.path().app_data_dir()?;
         std::fs::create_dir_all(&dir)?;
-        let conn = Connection::open(dir.join("rizkimotor.db"))?;
+        let mut conn = Connection::open(dir.join("rizkimotor.db"))?;
         init_schema(&conn)?;
         crate::products::init_schema(&conn)?;
         crate::settings::init_schema(&conn)?;
@@ -84,9 +89,29 @@ impl AppState {
         crate::debts::init_schema(&conn)?;
         crate::sales::init_schema(&conn)?;
         crate::purchases::init_schema(&conn)?;
+        let has_users: bool =
+            conn.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |row| row.get(0))?;
+        let config_path = dir.join("database.json");
+        let config = crate::database::load_or_create(&config_path, has_users)?;
+        crate::sync::init_schema(&conn)?;
+        crate::sync::prepare(&conn, &config).map_err(std::io::Error::other)?;
+        // Jika aplikasi berhenti sebelum snapshot pertama selesai, ulangi snapshot
+        // sebelum thread sinkronisasi mengirim outbox secara bertahap.
+        if config.is_online() {
+            crate::sync::seed_snapshot(&mut conn, &config).map_err(std::io::Error::other)?;
+        }
+        let mut sync_status = crate::sync::SyncStatus::default();
+        if config.is_online() {
+            // Mode online belum tentu sudah menyelesaikan putaran pertama.
+            sync_status.state = "idle".into();
+        }
         Ok(AppState {
             db: Mutex::new(conn),
             session: Mutex::new(None),
+            database: Mutex::new(config),
+            sync: Mutex::new(sync_status),
+            sync_lock: Mutex::new(()),
+            config_path,
             token: Mutex::new(None),
             token_file: dir.join("session.token"),
         })
@@ -219,16 +244,35 @@ fn require_owner(state: &State<AppState>) -> Result<AuthUser, String> {
 
 #[tauri::command]
 pub fn auth_status(state: State<AppState>) -> Result<AuthStatus, String> {
+    let cfg = state
+        .database
+        .lock()
+        .map_err(|_| "Konfigurasi database tidak tersedia.")?
+        .clone();
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     let mut session = state.session.lock().map_err(|_| "Sesi tidak tersedia.")?;
-    if count > 0 && session.is_none() && let Some(user) = restore_session(&conn, &state)? {
+    if count > 0
+        && session.is_none()
+        && let Some(user) = restore_session(&conn, &state)?
+    {
         *session = Some(user);
     }
+    let initial_sync: bool = if count == 0 && cfg.is_online() {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sync_meta WHERE key = ?1 AND value = '1')",
+            params![format!("initial_sync_ok:{}", cfg.store_id)],
+            |r| r.get(0),
+        )
+        .unwrap_or(false)
+    } else {
+        true
+    };
     Ok(AuthStatus {
         needs_setup: count == 0,
+        requires_sync: count == 0 && cfg.is_online() && (cfg.joined || !initial_sync),
         user: session.clone(),
     })
 }
@@ -311,12 +355,29 @@ pub fn setup_owner(
     username: String,
     password: String,
 ) -> Result<AuthUser, String> {
+    let cfg = state
+        .database
+        .lock()
+        .map_err(|_| "Konfigurasi database tidak tersedia.")?
+        .clone();
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     if count > 0 {
         return Err("Setup sudah selesai. Silakan login.".into());
+    }
+    if cfg.is_online() {
+        let initial_sync: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sync_meta WHERE key = ?1 AND value = '1')",
+                params![format!("initial_sync_ok:{}", cfg.store_id)],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if cfg.joined || !initial_sync {
+            return Err("Tunggu sinkronisasi data toko selesai sebelum membuat akun Owner.".into());
+        }
     }
     let user = insert_user(
         &conn,
@@ -448,7 +509,6 @@ pub fn set_user_active(state: State<AppState>, id: i64, active: bool) -> Result<
     }
     Ok(())
 }
-
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

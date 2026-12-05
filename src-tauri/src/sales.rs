@@ -1,7 +1,7 @@
-use crate::auth::{require_role, AppState, AuthUser, Role};
+use crate::auth::{AppState, AuthUser, Role, require_role};
 use crate::printer::{self, Receipt, ReceiptItem};
 use crate::settings;
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -41,10 +41,22 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
         CREATE INDEX IF NOT EXISTS idx_sale_items_sale ON sale_items(sale_id);",
     )?;
     let migrations: [(&str, &str); 4] = [
-        ("price_type", "ALTER TABLE sales ADD COLUMN price_type TEXT NOT NULL DEFAULT 'normal'"),
-        ("payment_method", "ALTER TABLE sales ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'tunai'"),
-        ("customer_id", "ALTER TABLE sales ADD COLUMN customer_id INTEGER"),
-        ("discount", "ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0"),
+        (
+            "price_type",
+            "ALTER TABLE sales ADD COLUMN price_type TEXT NOT NULL DEFAULT 'normal'",
+        ),
+        (
+            "payment_method",
+            "ALTER TABLE sales ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'tunai'",
+        ),
+        (
+            "customer_id",
+            "ALTER TABLE sales ADD COLUMN customer_id INTEGER",
+        ),
+        (
+            "discount",
+            "ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0",
+        ),
     ];
     for (column, ddl) in migrations {
         crate::products::ensure_column(conn, "sales", column, ddl)?;
@@ -257,12 +269,29 @@ struct PendingItem {
     line_total: i64,
 }
 
-fn create_sale(conn: &mut Connection, user: &AuthUser, input: CheckoutInput) -> Result<Sale, String> {
+#[cfg_attr(not(test), allow(dead_code))]
+fn create_sale(
+    conn: &mut Connection,
+    user: &AuthUser,
+    input: CheckoutInput,
+) -> Result<Sale, String> {
+    create_sale_with_device(conn, user, input, "")
+}
+
+fn create_sale_with_device(
+    conn: &mut Connection,
+    user: &AuthUser,
+    input: CheckoutInput,
+    device_code: &str,
+) -> Result<Sale, String> {
     if input.items.is_empty() {
         return Err("Keranjang masih kosong.".into());
     }
     let method = input.method.trim().to_lowercase();
-    if !matches!(method.as_str(), "tunai" | "qris" | "transfer" | "kartu" | "utang") {
+    if !matches!(
+        method.as_str(),
+        "tunai" | "qris" | "transfer" | "kartu" | "utang"
+    ) {
         return Err("Metode pembayaran tidak dikenal.".into());
     }
     if method == "utang" && input.customer_id.is_none() {
@@ -301,7 +330,16 @@ fn create_sale(conn: &mut Connection, user: &AuthUser, input: CheckoutInput) -> 
                         "SELECT code, name, sell_price, reseller_price, stock, active
                          FROM products WHERE id = ?1",
                         params![product_id],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+                        |r| {
+                            Ok((
+                                r.get(0)?,
+                                r.get(1)?,
+                                r.get(2)?,
+                                r.get(3)?,
+                                r.get(4)?,
+                                r.get(5)?,
+                            ))
+                        },
                     )
                     .optional()
                     .map_err(|e| e.to_string())?;
@@ -316,7 +354,11 @@ fn create_sale(conn: &mut Connection, user: &AuthUser, input: CheckoutInput) -> 
                 if price != normal && price != reseller {
                     return Err(format!(
                         "Harga {name} tidak valid. Normal: {normal}, reseller: {}",
-                        if reseller >= 0 { reseller.to_string() } else { "tidak ada".into() }
+                        if reseller >= 0 {
+                            reseller.to_string()
+                        } else {
+                            "tidak ada".into()
+                        }
                     ));
                 }
                 if reseller >= 0 && price == reseller && price != normal {
@@ -366,7 +408,11 @@ fn create_sale(conn: &mut Connection, user: &AuthUser, input: CheckoutInput) -> 
         return Err("Diskon melebihi subtotal.".into());
     }
     let total = subtotal - input.discount;
-    let paid = if method == "utang" { input.paid.max(0).min(total) } else { input.paid };
+    let paid = if method == "utang" {
+        input.paid.max(0).min(total)
+    } else {
+        input.paid
+    };
     if method != "utang" && paid < total {
         return Err("Uang yang dibayarkan kurang dari total.".into());
     }
@@ -380,7 +426,11 @@ fn create_sale(conn: &mut Connection, user: &AuthUser, input: CheckoutInput) -> 
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(|e| e.to_string())?;
-    let invoice = format!("INV-{day}-{seq:04}");
+    let invoice = if device_code.is_empty() {
+        format!("INV-{day}-{seq:04}")
+    } else {
+        format!("INV-{day}-{seq:04}-{device_code}")
+    };
     let legacy_method = match method.as_str() {
         "transfer" => "transfer",
         "qris" => "qris",
@@ -415,7 +465,15 @@ fn create_sale(conn: &mut Connection, user: &AuthUser, input: CheckoutInput) -> 
         tx.execute(
             "INSERT INTO sale_items (sale_id, product_id, code, name, price, qty, line_total)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![sale_id, item.product_id, item.code, item.name, item.price, item.qty, item.line_total],
+            params![
+                sale_id,
+                item.product_id,
+                item.code,
+                item.name,
+                item.price,
+                item.qty,
+                item.line_total
+            ],
         )
         .map_err(|e| e.to_string())?;
 
@@ -428,7 +486,10 @@ fn create_sale(conn: &mut Connection, user: &AuthUser, input: CheckoutInput) -> 
                 )
                 .map_err(|e| e.to_string())?;
             if changed == 0 {
-                return Err(format!("Stok {} berubah saat transaksi. Silakan ulangi.", item.name));
+                return Err(format!(
+                    "Stok {} berubah saat transaksi. Silakan ulangi.",
+                    item.name
+                ));
             }
             let stock_after: i64 = tx
                 .query_row(
@@ -530,8 +591,19 @@ fn list_sales_rows(
 #[tauri::command]
 pub fn checkout(state: State<AppState>, input: CheckoutInput) -> Result<Sale, String> {
     let user = require_role(&state, ALL)?;
+    let device_code = state
+        .database
+        .lock()
+        .map(|cfg| {
+            if cfg.store_id.is_empty() {
+                String::new()
+            } else {
+                cfg.device_code.clone()
+            }
+        })
+        .unwrap_or_default();
     let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    create_sale(&mut conn, &user, input)
+    create_sale_with_device(&mut conn, &user, input, &device_code)
 }
 
 #[tauri::command]
@@ -543,7 +615,14 @@ pub fn list_sales(
 ) -> Result<Vec<SaleSummary>, String> {
     let user = require_role(&state, ALL)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    list_sales_rows(&conn, &user, search.as_deref(), from.as_deref(), to.as_deref(), 200)
+    list_sales_rows(
+        &conn,
+        &user,
+        search.as_deref(),
+        from.as_deref(),
+        to.as_deref(),
+        200,
+    )
 }
 
 #[tauri::command]
@@ -553,7 +632,11 @@ pub fn get_sale_detail(state: State<AppState>, id: i64) -> Result<Sale, String> 
     let sale = get_sale(&conn, id)?;
     if user.role == Role::Pegawai {
         let owner: i64 = conn
-            .query_row("SELECT cashier_id FROM sales WHERE id = ?1", params![id], |r| r.get(0))
+            .query_row(
+                "SELECT cashier_id FROM sales WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
             .map_err(|e| e.to_string())?;
         if owner != user.id {
             return Err("Anda tidak berhak melihat transaksi ini.".into());
@@ -616,13 +699,17 @@ pub fn dashboard_stats(state: State<AppState>) -> Result<DashboardStats, String>
         )
         .map_err(|e| e.to_string())?;
     let product_count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM products WHERE active = 1", [], |r| r.get(0))
+        .query_row("SELECT COUNT(*) FROM products WHERE active = 1", [], |r| {
+            r.get(0)
+        })
         .map_err(|e| e.to_string())?;
     let category_count: i64 = conn
         .query_row("SELECT COUNT(*) FROM categories", [], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     let customer_count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM customers WHERE active = 1", [], |r| r.get(0))
+        .query_row("SELECT COUNT(*) FROM customers WHERE active = 1", [], |r| {
+            r.get(0)
+        })
         .map_err(|e| e.to_string())?;
 
     let mut stmt = conn
@@ -679,9 +766,17 @@ pub fn dashboard_stats(state: State<AppState>) -> Result<DashboardStats, String>
             )
             .map_err(|e| e.to_string())?;
         let date: String = conn
-            .query_row("SELECT date('now', 'localtime', ?1)", params![format!("-{offset} days")], |r| r.get(0))
+            .query_row(
+                "SELECT date('now', 'localtime', ?1)",
+                params![format!("-{offset} days")],
+                |r| r.get(0),
+            )
             .map_err(|e| e.to_string())?;
-        daily.push(DailyPoint { date, revenue, count });
+        daily.push(DailyPoint {
+            date,
+            revenue,
+            count,
+        });
     }
 
     Ok(DashboardStats {
@@ -713,7 +808,11 @@ fn receipt_for(sale: &Sale, profile: &settings::Settings) -> Receipt {
         cashier: sale.cashier_name.clone(),
         customer: sale.customer_name.clone().unwrap_or_default(),
         method: method_label(&sale.method).to_string(),
-        price_type: if sale.price_type == "reseller" { "Reseller".to_string() } else { String::new() },
+        price_type: if sale.price_type == "reseller" {
+            "Reseller".to_string()
+        } else {
+            String::new()
+        },
         items: sale
             .items
             .iter()
@@ -812,8 +911,12 @@ mod tests {
     }
 
     fn stock_of(conn: &Connection, code: &str) -> i64 {
-        conn.query_row("SELECT stock FROM products WHERE code = ?1", params![code], |r| r.get(0))
-            .unwrap()
+        conn.query_row(
+            "SELECT stock FROM products WHERE code = ?1",
+            params![code],
+            |r| r.get(0),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -822,7 +925,13 @@ mod tests {
         let sale = create_sale(
             &mut conn,
             &user(),
-            input(vec![line(1, 2, None), line(2, 1, None)], 5000, 150000, "tunai", None),
+            input(
+                vec![line(1, 2, None), line(2, 1, None)],
+                5000,
+                150000,
+                "tunai",
+                None,
+            ),
         )
         .unwrap();
 
@@ -875,7 +984,13 @@ mod tests {
         let sale = create_sale(
             &mut conn,
             &user(),
-            input(vec![manual("Jasa Pasang", 20_000, 1)], 0, 20_000, "tunai", None),
+            input(
+                vec![manual("Jasa Pasang", 20_000, 1)],
+                0,
+                20_000,
+                "tunai",
+                None,
+            ),
         )
         .unwrap();
         assert_eq!(sale.items[0].product_id, 0);
@@ -908,9 +1023,11 @@ mod tests {
         assert_eq!(sale.customer_name.as_deref(), Some("Budi"));
         assert_eq!(sale.total, 70_000);
         let (amount, paid, status): (i64, i64, String) = conn
-            .query_row("SELECT amount, paid, status FROM debts WHERE transaction_id = ?1", params![sale.id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })
+            .query_row(
+                "SELECT amount, paid, status FROM debts WHERE transaction_id = ?1",
+                params![sale.id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
             .unwrap();
         assert_eq!(amount, 50_000);
         assert_eq!(paid, 0);
@@ -923,13 +1040,21 @@ mod tests {
         let err = create_sale(
             &mut conn,
             &user(),
-            input(vec![line(1, 2, None), line(2, 3, None)], 0, 500_000, "tunai", None),
+            input(
+                vec![line(1, 2, None), line(2, 3, None)],
+                0,
+                500_000,
+                "tunai",
+                None,
+            ),
         )
         .err()
         .unwrap();
         assert!(err.contains("Oli Mesin"));
         assert_eq!(stock_of(&conn, "KR-01"), 5);
-        let sales: i64 = conn.query_row("SELECT COUNT(*) FROM sales", [], |r| r.get(0)).unwrap();
+        let sales: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sales", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(sales, 0);
     }
 }
