@@ -5,6 +5,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
 ### Ditambahkan
 
 - Langkah pemilihan database pada instalasi baru, sebelum pembuatan akun Owner: **SQLite lokal** (default, offline penuh) atau **Supabase online**.
