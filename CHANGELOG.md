@@ -5,6 +5,12 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+### Ditambahkan
+
+- Draft transaksi di halaman kasir: keranjang dapat disimpan sebagai draft lokal, lalu keranjang dikosongkan untuk transaksi baru tanpa kehilangan item sebelumnya. Draft dapat dilanjutkan atau dihapus dari tombol **Draft**; jika keranjang aktif diganti, keranjang lama otomatis disimpan sebagai draft terlebih dahulu.
+
 ## [0.3.0] - 2026-12-06
 
 ### Ditambahkan
