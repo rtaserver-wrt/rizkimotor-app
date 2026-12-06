@@ -465,7 +465,7 @@ export default function DebtsPage() {
                 <tbody>
                   {detail.items.map((item, index) => (
                     <tr key={`${item.name}-${index}`}>
-                      <td>{item.name}</td>
+                      <td className="debt-item-name">{item.name}</td>
                       <td className="num">{item.qty}</td>
                       <td className="num">{formatRupiah(item.price)}</td>
                       <td className="num">{formatRupiah(item.lineTotal)}</td>

@@ -158,7 +158,7 @@ pub fn render(receipt: &Receipt) -> Vec<u8> {
 
     for item in &receipt.items {
         for chunk in item.name.split('\n') {
-            push_line(&mut out, &clip(chunk.trim(), w));
+            push_line(&mut out, &clip(&chunk.trim().to_uppercase(), w));
         }
         let left = format!("  {} x {}", item.qty, money(item.price));
         push_line(&mut out, &two_cols(&left, &money(item.total), w));
@@ -581,6 +581,14 @@ mod tests {
         assert!(text.contains("TOTAL"));
         assert!(text.contains("65.000"));
         assert!(text.contains("35.000"));
+    }
+
+    #[test]
+    fn item_names_are_uppercase() {
+        let bytes = render(&receipt(58));
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("KAMPAS REM DEPAN ORIGINAL YAMAHA"));
+        assert!(!text.contains("Kampas Rem Depan Original Yamaha"));
     }
 
     #[test]

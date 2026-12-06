@@ -363,6 +363,16 @@ p { margin: 0; }
 .product-name-cell .name { font-weight: 600; }
 .product-name-cell .sub { font-size: var(--font-size-sm); color: var(--text-tertiary); }
 .product-name-cell .product-alt-name { color: var(--text-secondary); }
+/* Nama produk tampil kapital agar konsisten di katalog, keranjang, dan tabel. */
+.product-name-cell .name,
+.pt-name,
+.cart-item-name,
+.debt-item-name,
+.report-product-name,
+.purchase-product-name,
+.purchase-line-info > p,
+.stock-info strong,
+.rank-info strong { text-transform: uppercase; }
 .stock-value { display: inline-flex; align-items: baseline; gap: var(--space-1); }
 .stock-pill { font-weight: 600; font-size: var(--font-size-sm); }
 .stock-aman { color: var(--green); }

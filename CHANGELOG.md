@@ -5,6 +5,10 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Diubah
+
+- Nama produk kini ditampilkan dengan huruf kapital di struk, katalog, keranjang, laporan, daftar belanja, dan tabel transaksi agar lebih rapi dan mudah dibaca.
+
 ## [0.5.0] - 2026-12-06
 
 ### Ditambahkan

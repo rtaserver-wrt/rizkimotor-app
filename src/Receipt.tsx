@@ -42,7 +42,7 @@ export function ReceiptView({
       <div className="r-items">
         {sale.items.map((item, index) => (
           <div key={`${item.name}-${index}`} style={{ marginBottom: 4 }}>
-            <div className="r-item-name">{item.name}</div>
+            <div className="r-item-name">{item.name.toUpperCase()}</div>
             <div className="r-row r-small">
               <span>
                 {item.qty} x {formatRupiah(item.price)}
