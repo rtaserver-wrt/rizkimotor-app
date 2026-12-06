@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { IconAlert, IconMoon, IconRefresh, IconSun, IconX } from "./icons";
+import { useTheme } from "./theme";
 
 export const formatDateTime = (value: string) => {
   const date = new Date(value.replace(" ", "T"));
