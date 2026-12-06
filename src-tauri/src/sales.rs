@@ -3,7 +3,7 @@ use crate::printer::{self, Receipt, ReceiptItem};
 use crate::settings;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, State};
 
 const ALL: &[Role] = &[Role::Owner, Role::Admin, Role::Pegawai];
 const MANAGERS: &[Role] = &[Role::Owner, Role::Admin];
@@ -1052,13 +1052,17 @@ pub fn delete_sale_draft(state: State<AppState>, id: i64) -> Result<(), String> 
 }
 
 #[tauri::command]
-pub fn print_receipt(state: State<AppState>, sale_id: i64) -> Result<(), String> {
+pub async fn print_receipt(app: AppHandle, state: State<'_, AppState>, sale_id: i64) -> Result<(), String> {
     require_role(&state, ALL)?;
-    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    let sale = get_sale(&conn, sale_id)?;
-    let profile = settings::load(&conn);
-    let receipt = receipt_for(&sale, &profile);
-    printer::print(&profile, &printer::render(&receipt)).map(|_| ())
+    // Database dikunci hanya saat membaca data, agar tidak tertahan selama mencetak.
+    let (profile, bytes) = {
+        let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+        let sale = get_sale(&conn, sale_id)?;
+        let profile = settings::load(&conn);
+        let receipt = receipt_for(&sale, &profile);
+        (profile, printer::render(&receipt))
+    };
+    printer::print(&app, &profile, &bytes).await.map(|_| ())
 }
 #[cfg(test)]
 mod tests {

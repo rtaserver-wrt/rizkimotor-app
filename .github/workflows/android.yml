@@ -1,0 +1,79 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  NDK_VERSION: 28.2.13676358
+
+jobs:
+  build-apk:
+    name: Build unsigned release APK (arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;${NDK_VERSION}"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build unsigned release APK
+        run: npm run tauri -- android build --apk --target aarch64
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          mkdir -p release
+          APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*unsigned*.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "::error::APK release tanpa tanda tangan tidak ditemukan."
+            find src-tauri/gen/android/app/build/outputs -name '*.apk' || true
+            exit 1
+          fi
+          cp "$APK" "release/RizkiMotor_${VERSION}_android-arm64_unsigned.apk"
+          ls -lh release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: rizkimotor-android-arm64-unsigned
+          path: release/*.apk
+          if-no-files-found: error
+          retention-days: 14

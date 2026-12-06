@@ -1,7 +1,7 @@
 use crate::auth::{require_role, AppState, Role};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, State};
 
 const ALL: &[Role] = &[Role::Owner, Role::Admin, Role::Pegawai];
 const MANAGERS: &[Role] = &[Role::Owner, Role::Admin];
@@ -23,11 +23,13 @@ pub struct Settings {
     pub store_address: String,
     pub store_phone: String,
     pub receipt_footer: String,
-    /// "windows" untuk printer terpasang di Windows, "network" untuk printer IP.
+    /// "windows" untuk printer terpasang di Windows, "network" untuk printer IP, "bluetooth" untuk printer Bluetooth (Android).
     pub printer_mode: String,
     pub printer_name: String,
     pub printer_ip: String,
     pub printer_port: u16,
+    pub printer_bluetooth_address: String,
+    pub printer_bluetooth_name: String,
     /// Lebar kertas dalam milimeter: 58 atau 80.
     pub paper_width: u16,
     pub auto_print: bool,
@@ -46,6 +48,8 @@ impl Default for Settings {
             printer_name: String::new(),
             printer_ip: "192.168.1.100".into(),
             printer_port: 9100,
+            printer_bluetooth_address: String::new(),
+            printer_bluetooth_name: String::new(),
             paper_width: 58,
             auto_print: true,
             receipt_logo: true,
@@ -79,7 +83,7 @@ fn validate(settings: &Settings) -> Result<(), String> {
     if settings.store_name.trim().is_empty() {
         return Err("Nama toko wajib diisi.".into());
     }
-    if !matches!(settings.printer_mode.as_str(), "windows" | "network") {
+    if !matches!(settings.printer_mode.as_str(), "windows" | "network" | "bluetooth") {
         return Err("Mode printer tidak dikenal.".into());
     }
     if !matches!(settings.paper_width, 58 | 80) {
@@ -95,6 +99,9 @@ fn validate(settings: &Settings) -> Result<(), String> {
     }
     if settings.printer_mode == "windows" && settings.printer_name.trim().is_empty() {
         return Err("Pilih printer Windows terlebih dahulu.".into());
+    }
+    if settings.printer_mode == "bluetooth" && settings.printer_bluetooth_address.trim().is_empty() {
+        return Err("Pilih printer Bluetooth terlebih dahulu.".into());
     }
     Ok(())
 }
@@ -113,6 +120,7 @@ pub fn save_settings(state: State<AppState>, settings: Settings) -> Result<Setti
     incoming.store_name = incoming.store_name.trim().to_string();
     incoming.printer_name = incoming.printer_name.trim().to_string();
     incoming.printer_ip = incoming.printer_ip.trim().to_string();
+    incoming.printer_bluetooth_address = incoming.printer_bluetooth_address.trim().to_string();
     validate(&incoming)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     save(&conn, &incoming)?;
@@ -126,13 +134,24 @@ pub fn list_printers(state: State<AppState>) -> Result<Vec<crate::printer::Print
 }
 
 #[tauri::command]
-pub fn test_print(state: State<AppState>) -> Result<String, String> {
+pub async fn list_bluetooth_printers(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::bluetooth::BluetoothDevice>, String> {
     require_role(&state, MANAGERS)?;
-    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    let settings = load(&conn);
+    crate::bluetooth::paired_devices(&app).await
+}
+
+#[tauri::command]
+pub async fn test_print(app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    require_role(&state, MANAGERS)?;
+    let settings = {
+        let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+        load(&conn)
+    };
     let receipt = crate::printer::sample_receipt(&settings);
     let bytes = crate::printer::render(&receipt);
-    crate::printer::print(&settings, &bytes)
+    crate::printer::print(&app, &settings, &bytes).await
 }
 
 #[cfg(test)]

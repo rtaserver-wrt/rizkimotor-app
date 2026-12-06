@@ -1,4 +1,5 @@
 use crate::settings::Settings;
+use tauri::AppHandle;
 
 const ESC: u8 = 0x1b;
 const GS: u8 = 0x1d;
@@ -255,19 +256,25 @@ pub fn list_printers() -> Result<Vec<PrinterInfo>, String> {
 }
 
 /// Mengirim data mentah ke printer sesuai pengaturan.
-pub fn print(settings: &Settings, bytes: &[u8]) -> Result<String, String> {
+pub async fn print(app: &AppHandle, settings: &Settings, bytes: &[u8]) -> Result<String, String> {
     if bytes.is_empty() {
         return Err("Data struk kosong.".into());
     }
     match settings.printer_mode.as_str() {
+        "bluetooth" => {
+            crate::bluetooth::print(app, &settings.printer_bluetooth_address, bytes).await?;
+            Ok(format!("Struk dikirim ke printer Bluetooth {}.", settings.printer_bluetooth_name))
+        }
         "network" => {
-            print_network(&settings.printer_ip, settings.printer_port, bytes)?;
+            let (ip, port, data) = (settings.printer_ip.clone(), settings.printer_port, bytes.to_vec());
+            blocking(move || print_network(&ip, port, &data)).await?;
             Ok(format!("Struk dikirim ke printer jaringan {}:{}.", settings.printer_ip, settings.printer_port))
         }
         _ => {
             #[cfg(windows)]
             {
-                windows_print_raw(&settings.printer_name, bytes)?;
+                let (name, data) = (settings.printer_name.clone(), bytes.to_vec());
+                blocking(move || windows_print_raw(&name, &data)).await?;
                 Ok(format!("Struk dikirim ke printer {}.", settings.printer_name))
             }
             #[cfg(not(windows))]
@@ -276,6 +283,17 @@ pub fn print(settings: &Settings, bytes: &[u8]) -> Result<String, String> {
             }
         }
     }
+}
+
+/// Menjalankan I/O printer (jaringan atau spooler) di thread khusus agar tidak menahan runtime async.
+async fn blocking<T, F>(job: F) -> Result<T, String>
+where
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+    T: Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(job)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn print_network(ip: &str, port: u16, bytes: &[u8]) -> Result<(), String> {

@@ -1,4 +1,5 @@
 mod auth;
+mod bluetooth;
 mod customers;
 mod database;
 mod debts;
@@ -16,6 +17,8 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(bluetooth::init());
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -89,6 +92,7 @@ pub fn run() {
             settings::get_settings,
             settings::save_settings,
             settings::list_printers,
+            settings::list_bluetooth_printers,
             settings::test_print,
         ])
         .run(tauri::generate_context!())

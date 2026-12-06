@@ -1,10 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type PrinterMode = "windows" | "network";
+export type PrinterMode = "windows" | "network" | "bluetooth";
 
 export type PrinterInfo = {
   name: string;
   isDefault: boolean;
+};
+
+export type BluetoothDevice = {
+  name: string;
+  address: string;
 };
 
 export type Settings = {
@@ -16,6 +21,8 @@ export type Settings = {
   printerName: string;
   printerIp: string;
   printerPort: number;
+  printerBluetoothAddress: string;
+  printerBluetoothName: string;
   paperWidth: number;
   autoPrint: boolean;
   receiptLogo: boolean;
@@ -25,6 +32,7 @@ export const settingsApi = {
   get: () => invoke<Settings>("get_settings"),
   save: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
   listPrinters: () => invoke<PrinterInfo[]>("list_printers"),
+  listBluetoothPrinters: () => invoke<BluetoothDevice[]>("list_bluetooth_printers"),
   testPrint: () => invoke<string>("test_print"),
 };
 

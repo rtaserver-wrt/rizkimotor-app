@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { authApi, type AuthUser } from "../auth";
 import { IconAlert, IconCheck, IconPrint, IconRefresh, IconSettings, IconTrash } from "../icons";
-import { PAPER_LABEL, settingsApi, type PrinterInfo, type Settings } from "../settings";
+import { PAPER_LABEL, settingsApi, type BluetoothDevice, type PrinterInfo, type Settings } from "../settings";
 import { humanError } from "../errors";
 import { reportsApi } from "../reports";
 import { isMobilePlatform } from "../platform";
@@ -95,6 +95,57 @@ function PrinterDetectPanel({
   );
 }
 
+function BluetoothPrinterPicker({
+  devices,
+  selectedAddress,
+  selectedName,
+  busy,
+  error,
+  onReload,
+  onSelect,
+}: {
+  devices: BluetoothDevice[];
+  selectedAddress: string;
+  selectedName: string;
+  busy: boolean;
+  error: string | null;
+  onReload: () => void;
+  onSelect: (device: BluetoothDevice) => void;
+}) {
+  return (
+    <div className="stack" style={{ maxWidth: 420 }}>
+      <div className="field">
+        <label className="label" htmlFor="printer-bluetooth">Printer Bluetooth</label>
+        <div className="field-inline">
+          <select
+            id="printer-bluetooth"
+            className="select"
+            value={selectedAddress}
+            onChange={(event) => {
+              const device = devices.find((item) => item.address === event.target.value);
+              if (device) onSelect(device);
+            }}
+          >
+            <option value="">{devices.length > 0 ? "Pilih printer" : "Belum ada printer Bluetooth"}</option>
+            {selectedAddress && !devices.some((item) => item.address === selectedAddress) ? (
+              <option value={selectedAddress}>{selectedName || selectedAddress} (tidak terdeteksi)</option>
+            ) : null}
+            {devices.map((device) => (
+              <option key={device.address} value={device.address}>{device.name}</option>
+            ))}
+          </select>
+          <button type="button" className="btn btn-secondary" onClick={onReload} disabled={busy} title="Muat ulang daftar printer Bluetooth">
+            {busy ? <span className="spinner" /> : <IconRefresh size={15} />}
+            Muat ulang
+          </button>
+        </div>
+        <span className="field-help">Pasangkan printer di pengaturan Bluetooth Android terlebih dahulu, lalu pilih di sini.</span>
+      </div>
+      {error ? <p className="error" role="alert">{error}</p> : null}
+    </div>
+  );
+}
+
 export default function SettingsPage({ user }: { user: AuthUser }) {
   const toast = useToast();
   const mobile = isMobilePlatform();
@@ -102,6 +153,9 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   const [detectStatus, setDetectStatus] = useState<DetectState>({ kind: "idle" });
   const [detecting, setDetecting] = useState(false);
+  const [bluetoothDevices, setBluetoothDevices] = useState<BluetoothDevice[]>([]);
+  const [bluetoothBusy, setBluetoothBusy] = useState(false);
+  const [bluetoothError, setBluetoothError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [oldPassword, setOldPassword] = useState("");
@@ -132,13 +186,34 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
     }
   }
 
+  const loadBluetoothDevices = useCallback(async () => {
+    setBluetoothBusy(true);
+    setBluetoothError(null);
+    try {
+      setBluetoothDevices(await settingsApi.listBluetoothPrinters());
+    } catch (err) {
+      setBluetoothDevices([]);
+      setBluetoothError(humanError(err));
+    } finally {
+      setBluetoothBusy(false);
+    }
+  }, []);
+
+  function selectBluetoothDevice(device: BluetoothDevice) {
+    update("printerBluetoothAddress", device.address);
+    update("printerBluetoothName", device.name);
+  }
+
   const load = useCallback(() => {
     setError(null);
     settingsApi
       .get()
-      .then(setForm)
+      .then((settings) => {
+        setForm(settings);
+        if (settings.printerMode === "bluetooth") void loadBluetoothDevices();
+      })
       .catch((err) => setError(humanError(err)));
-  }, []);
+  }, [loadBluetoothDevices]);
 
   useEffect(() => {
     load();
@@ -277,6 +352,11 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
                   Printer Windows
                 </button>
               ) : null}
+              {mobile ? (
+                <button type="button" className={form.printerMode === "bluetooth" ? "active" : ""} onClick={() => { update("printerMode", "bluetooth"); void loadBluetoothDevices(); }}>
+                  Printer Bluetooth
+                </button>
+              ) : null}
               <button type="button" className={form.printerMode === "network" ? "active" : ""} onClick={() => update("printerMode", "network")}>
                 Printer Jaringan (IP)
               </button>
@@ -326,6 +406,16 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
                 onSelect={(name) => update("printerName", name)}
               />
                 </>
+              ) : form.printerMode === "bluetooth" ? (
+                <BluetoothPrinterPicker
+                  devices={bluetoothDevices}
+                  selectedAddress={form.printerBluetoothAddress}
+                  selectedName={form.printerBluetoothName}
+                  busy={bluetoothBusy}
+                  error={bluetoothError}
+                  onReload={() => void loadBluetoothDevices()}
+                  onSelect={selectBluetoothDevice}
+                />
               ) : (
               <div className="form-grid" style={{ maxWidth: 420 }}>
                 <label className="field">

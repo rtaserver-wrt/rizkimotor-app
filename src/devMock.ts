@@ -78,6 +78,8 @@ const settings: any = {
   printerName: "EPSON TM-T82",
   printerIp: "192.168.1.100",
   printerPort: 9100,
+  printerBluetoothAddress: "",
+  printerBluetoothName: "",
   paperWidth: 58,
   autoPrint: false,
  receiptLogo: true,
@@ -591,6 +593,7 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
  case "get_settings": return settings;
     case "save_settings": Object.assign(settings, a.settings); return settings;
     case "list_printers": return [{ name: "EPSON TM-T82", isDefault: true }, { name: "Microsoft Print to PDF", isDefault: false }];
+    case "list_bluetooth_printers": return [{ name: "MTP-II (Bluetooth)", address: "00:11:22:33:44:55" }];
     case "test_print": return "Halaman tes berhasil dikirim ke printer.";
 
     default: throw new Error(`Mock belum menangani perintah: ${cmd}`);

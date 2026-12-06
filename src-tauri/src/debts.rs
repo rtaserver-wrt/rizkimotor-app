@@ -2,7 +2,7 @@ use crate::auth::{require_role, AppState, Role};
 use crate::printer::{self, Receipt, ReceiptDebt, ReceiptItem};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 const ALL: &[Role] = &[Role::Owner, Role::Admin, Role::Pegawai];
 
@@ -234,12 +234,21 @@ pub fn pay_debt(state: State<AppState>, id: i64, amount: i64) -> Result<Debt, St
 }
 
 #[tauri::command]
-pub fn print_debt_receipt(state: State<AppState>, id: i64) -> Result<(), String> {
+pub async fn print_debt_receipt(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
     require_role(&state, ALL)?;
-    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    let debt = get_debt(&conn, id)?;
-    let profile = crate::settings::load(&conn);
-    let receipt = Receipt {
+    // Database dikunci hanya saat membaca data, agar tidak tertahan selama mencetak.
+    let (profile, bytes) = {
+        let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+        let debt = get_debt(&conn, id)?;
+        let profile = crate::settings::load(&conn);
+        let bytes = printer::render(&build_debt_receipt(&debt, &profile));
+        (profile, bytes)
+    };
+    printer::print(&app, &profile, &bytes).await.map(|_| ())
+}
+
+fn build_debt_receipt(debt: &Debt, profile: &crate::settings::Settings) -> Receipt {
+    Receipt {
         logo: profile.receipt_logo,
         store_name: profile.store_name.clone(),
         store_address: profile.store_address.clone(),
@@ -272,8 +281,7 @@ pub fn print_debt_receipt(state: State<AppState>, id: i64) -> Result<(), String>
             remaining: (debt.amount - debt.paid).max(0),
         }),
         width: printer::char_width(profile.paper_width),
-    };
-    printer::print(&profile, &printer::render(&receipt)).map(|_| ())
+    }
 }
 
 #[cfg(test)]
