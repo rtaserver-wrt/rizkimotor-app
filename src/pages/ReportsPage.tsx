@@ -348,8 +348,8 @@ export default function ReportsPage() {
  <div className={`revenue-chart report-chart ${buckets.buckets.length > 14 ? "is-dense" : ""}`}>
  {buckets.buckets.map((bucket, index) => {
  const height = bucket.revenue > 0 ? Math.max(3, Math.round((bucket.revenue / maxBucket) * 100)) : 0;
- const step = Math.ceil(buckets.buckets.length / 12);
- const showLabel = buckets.buckets.length <= 14 || index % step === 0 || index === buckets.buckets.length - 1;
+ const step = Math.ceil(buckets.buckets.length / 8);
+ const showLabel = buckets.buckets.length <= 14 || index % step === 0;
  return (
  <div
  className={`chart-column ${bucket.revenue === maxBucket && bucket.revenue > 0 ? "today" : ""}`}
@@ -381,7 +381,7 @@ export default function ReportsPage() {
  <span className="badge badge-brand">{formatRupiah(report.totals.revenue)}</span>
  </div>
  <div className="table-wrap">
- <table className="data-table reports-table">
+ <table className="data-table reports-table responsive-table">
  <thead>
  <tr>
  <th>Invoice</th>
@@ -397,18 +397,18 @@ export default function ReportsPage() {
  <tbody>
  {report.rows.map((row) => (
  <tr key={row.id}>
- <td className="mono">{row.invoice}</td>
- <td className="nowrap small">{formatDateTime(row.createdAt)}</td>
- <td>{row.cashierName}</td>
- <td>{row.customerName ?? <span className="muted">-</span>}</td>
- <td>
+ <td className="mono" data-label="Invoice">{row.invoice}</td>
+ <td className="nowrap small" data-label="Waktu">{formatDateTime(row.createdAt)}</td>
+ <td data-label="Kasir">{row.cashierName}</td>
+ <td data-label="Pelanggan">{row.customerName ?? <span className="muted">-</span>}</td>
+ <td data-label="Metode">
  <span className={`method-tag method-${row.method}`}>
  {PAYMENT_LABEL[row.method] ?? row.method}
  </span>
  </td>
- <td className="num">{row.itemCount}</td>
- <td className="num">{row.discount > 0 ? formatRupiah(row.discount) : "—"}</td>
- <td className="num nowrap">{formatRupiah(row.total)}</td>
+ <td className="num" data-label="Item">{row.itemCount}</td>
+ <td className="num" data-label="Diskon">{row.discount > 0 ? formatRupiah(row.discount) : "—"}</td>
+ <td className="num nowrap" data-label="Total">{formatRupiah(row.total)}</td>
  </tr>
  ))}
  </tbody>

@@ -457,7 +457,7 @@ export default function PurchasesPage() {
           <p>Susun kebutuhan barang yang habis atau menipis, lalu cetak sebagai surat pesanan supplier.</p>
         </div>
         <div className="page-actions">
-          <button type="button" className="btn btn-secondary" onClick={requestReset}>
+          <button type="button" className="btn btn-primary" onClick={requestReset}>
             <IconPlus size={15} /> Daftar baru
           </button>
           <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>

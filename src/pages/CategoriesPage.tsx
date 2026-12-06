@@ -141,7 +141,7 @@ export default function CategoriesPage() {
                 </p>
                     </div>
                   </div>
-                  <div className="row">
+                  <div className="row-actions category-actions">
                     <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openCreate(parent)} title="Tambah sub-kategori" aria-label="Tambah sub-kategori">
                       <IconPlus size={13} />
                     </button>

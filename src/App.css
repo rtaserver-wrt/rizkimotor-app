@@ -696,8 +696,8 @@ td .price-codes { margin-top: 0; }
   .data-table.responsive-table tbody td::before { content: attr(data-label); flex: 0 0 5.75rem; text-align: left; font-size: 0.72rem; letter-spacing: 0.03em; color: var(--text-tertiary); }
   .data-table.responsive-table tbody td.cell-primary { display: block; text-align: left; padding: 0 0 0.45rem; }
   .data-table.responsive-table tbody td.cell-primary::before { display: none; }
-  .data-table.responsive-table tbody td.cell-wrap { display: block; text-align: left; }
-  .data-table.responsive-table tbody td.cell-wrap::before { display: block; margin-bottom: 0.1rem; }
+  .data-table.responsive-table tbody td.cell-wrap { display: flex; align-items: flex-start; text-align: right; }
+  .data-table.responsive-table tbody td.cell-wrap::before { display: block; margin-bottom: 0; }
   .data-table.responsive-table tbody td.actions { justify-content: flex-end; padding: 0.55rem 0 0; margin-top: 0.35rem; border-top: 1px dashed var(--outline-variant); }
   .data-table.responsive-table tbody td.actions > * { width: 100%; }
   .data-table.responsive-table tbody td.actions::before { display: none; }
@@ -705,8 +705,13 @@ td .price-codes { margin-top: 0; }
   .data-table.responsive-table .category-cell { max-width: none; white-space: normal; overflow-wrap: anywhere; }
 }
 @media (max-width: 560px) {
-  .stat-grid, .dash-grid { grid-template-columns: 1fr; }
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .dash-grid { grid-template-columns: 1fr; }
   .dash-grid > :last-child { grid-column: auto; }
+  .stat-card { align-items: flex-start; gap: var(--space-2); padding: 0.7rem; }
+  .stat-card .stat-icon { width: 30px; height: 30px; }
+  .stat-label { font-size: var(--font-size-2xs); letter-spacing: 0.055em; line-height: 1.35; min-height: 2.7em; }
+  .stat-value { font-size: 1rem; }
   .payment-methods { grid-template-columns: repeat(2, 1fr); }
 }
 

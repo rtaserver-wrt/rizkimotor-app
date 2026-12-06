@@ -164,7 +164,7 @@ export default function UsersPage({ currentUserId }: { currentUserId: number }) 
                       {user.active ? <span className="badge badge-success">Aktif</span> : <span className="badge badge-danger">Nonaktif</span>}
                     </td>
                     <td className="actions">
-                      <div className="row" style={{ justifyContent: "flex-end", gap: 4 }}>
+                      <div className="row-actions">
                         <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openEdit(user)} title="Edit" aria-label="Edit">
                           <IconEdit size={14} />
                         </button>

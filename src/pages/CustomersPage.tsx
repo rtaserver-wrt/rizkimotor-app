@@ -190,7 +190,7 @@ export default function CustomersPage() {
                       )}
                     </td>
                     <td className="actions">
-                      <div className="row" style={{ justifyContent: "flex-end", gap: 2 }}>
+                      <div className="row-actions">
                         <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openEdit(customer)} title="Edit" aria-label="Edit">
                           <IconEdit size={14} />
                         </button>

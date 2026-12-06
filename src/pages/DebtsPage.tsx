@@ -189,9 +189,11 @@ export default function DebtsPage() {
           <h1>Utang</h1>
           <p>Pantau piutang pelanggan dan catat pembayaran.</p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={openAdd}>
-          <IconPlus size={15} /> Catat Utang
-        </button>
+        <div className="page-actions">
+          <button type="button" className="btn btn-primary" onClick={openAdd}>
+            <IconPlus size={15} /> Catat Utang
+          </button>
+        </div>
       </header>
 
       <div className="stat-grid">
@@ -289,8 +291,10 @@ export default function DebtsPage() {
                         </button>
                       </td>
                       <td data-label="Pelanggan">
-                        <p style={{ fontWeight: 600 }}>{debt.customerName}</p>
-                        <p className="small muted">{debt.customerPhone ?? "-"}</p>
+                        <div className="cell-stack">
+                          <p style={{ fontWeight: 600 }}>{debt.customerName}</p>
+                          <p className="small muted">{debt.customerPhone ?? "-"}</p>
+                        </div>
                       </td>
                       <td className="num" data-label="Total utang">{formatRupiah(debt.amount)}</td>
                       <td className="num" data-label="Dibayar">{formatRupiah(debt.paid)}</td>
@@ -312,17 +316,19 @@ export default function DebtsPage() {
                       </td>
                       <td className="num nowrap small" data-label="Tanggal">{formatDate(debt.createdAt)}</td>
                       <td className="actions">
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => openReceipt(debt)}>
-                          <IconReceipt size={14} /> Struk
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={debt.status === "PAID"}
-                          onClick={() => openPay(debt)}
-                        >
-                          Bayar
-                        </button>
+                        <div className="row-actions">
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => openReceipt(debt)}>
+                            <IconReceipt size={14} /> Struk
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-sm"
+                            disabled={debt.status === "PAID"}
+                            onClick={() => openPay(debt)}
+                          >
+                            <IconBanknote size={14} /> Bayar
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

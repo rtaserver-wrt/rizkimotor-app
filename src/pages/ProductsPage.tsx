@@ -408,7 +408,7 @@ export default function ProductsPage() {
                         )}
                       </td>
                       <td className="actions">
-                        <div className="row" style={{ justifyContent: "flex-end", gap: 2 }}>
+                        <div className="row-actions">
                           <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openStock(product)} title="Sesuaikan stok" aria-label="Sesuaikan stok">
                             <IconPackage size={14} />
                           </button>
