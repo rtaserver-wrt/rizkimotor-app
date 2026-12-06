@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { safeGetItem, safeSetItem } from "./storage";
 
 export type Theme = "light" | "dark";
 
@@ -14,14 +15,14 @@ const THEME_KEY = "rizkimotor.theme";
 const THEME_EVENT = "rizkimotor:theme-change";
 
 function readStoredTheme(): Theme {
-  const saved = localStorage.getItem(THEME_KEY);
+  const saved = safeGetItem(THEME_KEY);
   return saved === "light" || saved === "dark" ? saved : "dark";
 }
 
 /// Sinkronkan state antar-hook (mis. ThemeToggle di sidebar dan header)
 /// via event internal — tanpa provider tambahan.
 function broadcastTheme(theme: Theme) {
-  window.dispatchEvent(new CustomEvent<THEME>(THEME_EVENT, { detail: theme }));
+  window.dispatchEvent(new CustomEvent<Theme>(THEME_EVENT, { detail: theme }));
 }
 
 export function useTheme() {
@@ -29,12 +30,12 @@ export function useTheme() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem(THEME_KEY, theme);
+    safeSetItem(THEME_KEY, theme);
   }, [theme]);
 
   useEffect(() => {
     const onExternalChange = (event: Event) => {
-      const next = (event as CustomEvent<THEME>).detail;
+      const next = (event as CustomEvent<Theme>).detail;
       if (next) setTheme(next);
     };
     window.addEventListener(THEME_EVENT, onExternalChange);
@@ -42,7 +43,7 @@ export function useTheme() {
   }, []);
 
   const toggle = useCallback(() => {
-    setTheme((current) => {
+    setTheme((current: Theme) => {
       const next = current === "dark" ? "light" : "dark";
       broadcastTheme(next);
       return next;
