@@ -16,6 +16,8 @@ body {
   font-size: var(--font-size-root, 14px);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  /* Area aman untuk notch dan navigasi sistem di Android/iOS (0 di desktop). */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }

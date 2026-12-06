@@ -22,6 +22,7 @@ import {
  type SalesReport,
 } from "../reports";
 import { ErrorState, formatDateTime, useToast } from "../ui";
+import { isMobilePlatform } from "../platform";
 
 type PresetKey = ReportPreset | "custom";
 
@@ -227,9 +228,11 @@ export default function ReportsPage() {
  <p className="mono small">{savedPath}</p>
  </div>
  </div>
+ {!isMobilePlatform() ? (
  <button type="button" className="btn btn-secondary btn-sm" onClick={openFolder}>
  Buka folder
  </button>
+ ) : null}
  </section>
  ) : null}
 

@@ -1,7 +1,10 @@
 use crate::auth::{AppState, Role, require_role};
 use rusqlite::{Connection, params};
 use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(not(mobile))]
+use std::path::Path;
+#[cfg(not(mobile))]
 use std::process::Command;
 use tauri::State;
 
@@ -323,8 +326,22 @@ pub fn reset_sales_history(state: State<AppState>) -> Result<ResetOutcome, Strin
     reset_history(&mut conn)
 }
 
+/// Folder laporan di folder data aplikasi (Android tidak memiliki folder Dokumen pengguna).
+#[cfg(mobile)]
+fn reports_dir(state: &AppState) -> Result<PathBuf, String> {
+    let dir = state
+        .config_path
+        .parent()
+        .ok_or("Folder data aplikasi tidak ditemukan.")?
+        .join("Laporan");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Folder laporan tidak dapat dibuat: {e}"))?;
+    Ok(dir)
+}
+
 /// Folder laporan di Dokumen pengguna, dengan cadangan di folder data aplikasi.
-fn reports_dir() -> Result<PathBuf, String> {
+#[cfg(not(mobile))]
+fn reports_dir(_state: &AppState) -> Result<PathBuf, String> {
     let home = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
         .map_err(|_| "Folder pengguna tidak ditemukan.".to_string())?;
@@ -369,7 +386,7 @@ pub fn save_report_csv(
     if content.len() > 20_000_000 {
         return Err("Isi laporan terlalu besar.".into());
     }
-    let path = reports_dir()?.join(name);
+    let path = reports_dir(&state)?.join(name);
     let body = format!("\u{feff}{content}");
     std::fs::write(&path, body).map_err(|e| format!("Laporan gagal disimpan: {e}"))?;
     Ok(path.to_string_lossy().to_string())
@@ -378,10 +395,21 @@ pub fn save_report_csv(
 #[tauri::command]
 pub fn open_report_folder(state: State<AppState>, path: String) -> Result<(), String> {
     require_role(&state, MANAGERS)?;
-    let dir = reports_dir()?
+    #[cfg(mobile)]
+    {
+        let _ = path;
+        return Err("Membuka folder hanya tersedia di aplikasi desktop.".into());
+    }
+    #[cfg(not(mobile))]
+    open_report_in_explorer(&state, &path)
+}
+
+#[cfg(not(mobile))]
+fn open_report_in_explorer(state: &AppState, path: &str) -> Result<(), String> {
+    let dir = reports_dir(state)?
         .canonicalize()
         .map_err(|e| format!("Folder laporan tidak ditemukan: {e}"))?;
-    let target = PathBuf::from(&path)
+    let target = PathBuf::from(path)
         .canonicalize()
         .map_err(|_| "Berkas laporan tidak ditemukan.".to_string())?;
     if !target.starts_with(&dir) {

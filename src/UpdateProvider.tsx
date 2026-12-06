@@ -8,13 +8,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { isTauri } from "@tauri-apps/api/core";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { humanUpdateError } from "./errors";
 import {
   checkForUpdate,
   currentAppVersion,
   installUpdate,
+  isUpdaterSupported,
   type UpdateProgress,
 } from "./updater";
 
@@ -77,7 +77,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
 
     if (previous) await previous.close().catch(() => undefined);
 
-    if (!isTauri()) {
+    if (!isUpdaterSupported()) {
       if (mountedRef.current && seq === checkSeqRef.current) {
         setPhase("error");
         setError("Pemeriksaan pembaruan hanya tersedia di aplikasi desktop.");
@@ -115,7 +115,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => undefined);
 
-    if (!isTauri()) {
+    if (!isUpdaterSupported()) {
       return () => {
         cancelled = true;
       };

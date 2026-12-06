@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { isMobilePlatform } from "./platform";
 
 export type UpdateProgress = {
   phase: "downloading" | "installing";
@@ -15,8 +16,13 @@ export async function currentAppVersion() {
   return getVersion();
 }
 
+/** Pembaruan otomatis hanya untuk aplikasi desktop; Android diperbarui lewat APK baru. */
+export function isUpdaterSupported() {
+  return isTauri() && !isMobilePlatform();
+}
+
 export async function checkForUpdate() {
-  if (!isTauri()) {
+  if (!isUpdaterSupported()) {
     throw new Error("Pemeriksaan pembaruan hanya tersedia di aplikasi desktop.");
   }
   return check({ timeout: 20_000 });

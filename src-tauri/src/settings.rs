@@ -42,7 +42,7 @@ impl Default for Settings {
             store_address: String::new(),
             store_phone: String::new(),
             receipt_footer: "Terima kasih atas kunjungan Anda".into(),
-            printer_mode: "windows".into(),
+            printer_mode: if cfg!(mobile) { "network" } else { "windows" }.into(),
             printer_name: String::new(),
             printer_ip: "192.168.1.100".into(),
             printer_port: 9100,

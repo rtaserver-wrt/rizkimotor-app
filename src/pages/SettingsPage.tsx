@@ -4,6 +4,7 @@ import { IconAlert, IconCheck, IconPrint, IconRefresh, IconSettings, IconTrash }
 import { PAPER_LABEL, settingsApi, type PrinterInfo, type Settings } from "../settings";
 import { humanError } from "../errors";
 import { reportsApi } from "../reports";
+import { isMobilePlatform } from "../platform";
 import { ErrorState, Modal, useToast } from "../ui";
 import UpdateSection from "./UpdateSection";
 import DatabaseSettingsSection from "./DatabaseSettings";
@@ -96,6 +97,7 @@ function PrinterDetectPanel({
 
 export default function SettingsPage({ user }: { user: AuthUser }) {
   const toast = useToast();
+  const mobile = isMobilePlatform();
   const [form, setForm] = useState<Settings | null>(null);
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   const [detectStatus, setDetectStatus] = useState<DetectState>({ kind: "idle" });
@@ -140,7 +142,7 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
 
   useEffect(() => {
     load();
-    void detectPrinters();
+    if (!isMobilePlatform()) void detectPrinters();
   }, [load]);
 
   function update<K extends keyof Settings>(key: K, value: Settings[K]) {
@@ -270,15 +272,17 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
           <h3 className="section-title" style={{ marginBottom: "0.7rem" }}><IconPrint size={14} /> Printer Thermal</h3>
           <div className="stack">
             <div className="filter-pills" style={{ alignSelf: "flex-start" }} role="group" aria-label="Mode printer">
-              <button type="button" className={form.printerMode === "windows" ? "active" : ""} onClick={() => update("printerMode", "windows")}>
-                Printer Windows
-              </button>
+              {!mobile ? (
+                <button type="button" className={form.printerMode === "windows" ? "active" : ""} onClick={() => update("printerMode", "windows")}>
+                  Printer Windows
+                </button>
+              ) : null}
               <button type="button" className={form.printerMode === "network" ? "active" : ""} onClick={() => update("printerMode", "network")}>
                 Printer Jaringan (IP)
               </button>
             </div>
 
-            {form.printerMode === "windows" ? (
+            {form.printerMode === "windows" && !mobile ? (
                 <>
               <div className="field" style={{ maxWidth: 420 }}>
                 <label className="label" htmlFor="printer-name">Nama printer</label>
@@ -392,7 +396,7 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
           </div>
         </section>
 
-        <UpdateSection />
+        {!mobile ? <UpdateSection /> : null}
 
         <section className="card card-pad">
           <h3 className="section-title" style={{ marginBottom: "0.7rem" }}><IconSettings size={14} /> Keamanan Akun</h3>
