@@ -5,6 +5,22 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
+### Ditambahkan
+
+- Aplikasi **Android** (APK arm64, Android 7.0 atau lebih baru) berbasis Tauri 2 dengan fitur POS yang sama seperti desktop: login, kasir, produk, transaksi, utang piutang, dan laporan.
+- Cetak struk dan struk utang di Android melalui **printer Bluetooth** yang sudah dipasangkan, selain printer jaringan IP:9100. Di Pengaturan, pilih mode **Printer Bluetooth** lalu pilih perangkat dari daftar.
+
+### Diubah
+
+- Di Android, opsi printer Windows, bagian pembaruan aplikasi, dan tombol **Buka folder** laporan disembunyikan karena tidak tersedia di perangkat mobile. Laporan CSV disimpan di folder data aplikasi.
+- Tata letak Android menghormati area aman (status bar dan area gestur), sehingga tidak tertutup elemen sistem.
+
+### Catatan
+
+- Pembaruan otomatis dari dalam aplikasi hanya tersedia di desktop. Di Android, unduh APK versi terbaru dan pasang di atas instalasi lama; data tetap tersimpan selama APK ditandatangani dengan kunci yang sama.
+
 ## [0.6.1] - 2026-12-06
 
 ### Diperbaiki

@@ -12,8 +12,9 @@ Aplikasi point of sale (POS) desktop untuk toko sparepart motor, dibangun dengan
 | Windows 10/11 (x64) | NSIS `.exe`, MSI, portable `.exe` | Cetak thermal langsung lewat Windows spooler atau printer jaringan IP:9100 |
 | macOS 11+ (universal) | DMG untuk Apple Silicon & Intel | Printer jaringan IP:9100; cetak langsung hanya di Windows |
 | Linux x64 (glibc 2.35+) | AppImage, DEB, RPM | WebKitGTK 4.1 (Ubuntu 22.04 atau lebih baru); printer jaringan IP:9100 |
+| Android 7.0+ (arm64) | APK | Printer Bluetooth (sudah dipasangkan) atau jaringan IP:9100; pembaruan dilakukan manual dengan memasang APK terbaru |
 
-Build rilis **belum ditandatangani** (unsigned). Tidak ada sertifikat code signing Windows, Developer ID macOS, maupun notarization. Lihat bagian [Rilis](#rilis) untuk cara menjalankan aplikasi pada tiap sistem.
+Build desktop **belum ditandatangani** (unsigned). Tidak ada sertifikat code signing Windows, Developer ID macOS, maupun notarization. APK Android ditandatangani dengan keystore rilis proyek. Lihat bagian [Rilis](#rilis) untuk cara menjalankan aplikasi pada tiap sistem.
 
 ## Fitur
 
@@ -31,7 +32,7 @@ Build rilis **belum ditandatangani** (unsigned). Tidak ada sertifikat code signi
 - Reset riwayat penjualan (khusus Owner, menu Pengaturan): wajib mengetik `RESET` dan ditolak selama masih ada utang belum lunas. Reset hanya menghapus transaksi, rincian item, dan catatan utang; stok, produk, pelanggan, pengguna, dan pengaturan tetap utuh.
 - Pelanggan dan utang piutang: pembayaran sebagian, status lunas, total outstanding.
 - Pengguna: tambah, edit, reset password, foto profil, aktif/nonaktifkan akun.
-- Pengaturan toko, logo toko pada struk, printer thermal (Windows spooler atau jaringan IP:9100), lebar kertas 58/80 mm, cetak otomatis, dan ganti password.
+- Pengaturan toko, logo toko pada struk, printer thermal (Windows spooler, jaringan IP:9100, atau Bluetooth di Android), lebar kertas 58/80 mm, cetak otomatis, dan ganti password.
 - **Database offline-first**: SQLite menjadi penyimpanan default dan tetap bekerja tanpa internet. Mode **Supabase online** opsional menyinkronkan data antar perangkat lewat event log, notifikasi Realtime, dan fallback polling, dengan antrean lokal saat koneksi putus.
 
 ## Hak akses
@@ -130,9 +131,30 @@ Catatan rilis juga dapat dibuat secara lokal:
 node scripts/release-notes.mjs v0.1.0
 ```
 
+### APK Android
+
+Workflow [`.github/workflows/android.yml`](.github/workflows/android.yml) berjalan otomatis setelah workflow **Release** berhasil. Workflow ini membangun APK Android (arm64) yang ditandatangani, lalu melampirkannya ke GitHub Release `v<versi>` sebagai `RizkiMotor_<versi>_android-arm64.apk`. Jika APK untuk versi tersebut sudah terlampir, build dilewati. Untuk membangun ulang dan menimpa APK, jalankan **Android APK > Run workflow** secara manual.
+
+Workflow membutuhkan secret berikut:
+
+- `ANDROID_KEYSTORE_BASE64` - isi keystore rilis dalam base64.
+- `ANDROID_KEYSTORE_PASSWORD` - password keystore.
+- `ANDROID_KEY_ALIAS` - alias kunci di dalam keystore.
+- `ANDROID_KEY_PASSWORD` - password kunci tersebut.
+
+Simpan cadangan keystore beserta password-nya di tempat aman. Tanpa keystore yang sama, pengguna tidak bisa memasang APK baru di atas instalasi lama. Di Android, pembaruan dilakukan manual dengan memasang APK terbaru; pembaruan otomatis dari dalam aplikasi hanya untuk desktop.
+
+Build APK lokal (membutuhkan Android SDK, NDK, dan JDK):
+
+```bash
+npm run tauri -- android build --apk --target aarch64
+```
+
+Keystore lokal dibaca dari `src-tauri/gen/android/app/keystore.properties` jika berkas tersebut ada; jika tidak, APK dibangun tanpa tanda tangan.
+
 ### Pembaruan aplikasi
 
-Mulai v0.2.0, halaman **Pengaturan > Pembaruan Aplikasi** memeriksa rilis terbaru di GitHub, menampilkan catatan rilis, lalu mengunduh dan memasang pembaruan langsung dari dalam aplikasi. Aplikasi akan dimulai ulang otomatis setelah pembaruan selesai.
+Di aplikasi desktop, mulai v0.2.0, halaman **Pengaturan > Pembaruan Aplikasi** memeriksa rilis terbaru di GitHub, menampilkan catatan rilis, lalu mengunduh dan memasang pembaruan langsung dari dalam aplikasi. Aplikasi akan dimulai ulang otomatis setelah pembaruan selesai.
 
 Pembaruan memakai tanda tangan **minisign** (bukan code signing OS). Kunci publik disimpan di `src-tauri/tauri.conf.json`; kunci privat dan password-nya hanya boleh berada di GitHub Actions secrets:
 
@@ -212,6 +234,7 @@ scripts/
   release-notes.mjs     Membuat catatan rilis dari CHANGELOG.md
 .github/
   workflows/ci.yml      CI: tipe, build, clippy, test
+  workflows/android.yml Build APK Android yang ditandatangani dan dilampirkan ke rilis
   workflows/release.yml Build multi-platform dan publikasi rilis
   dependabot.yml        Pembaruan dependensi mingguan
 ```
@@ -232,5 +255,5 @@ Laporan CSV disimpan di `Documents/Rizki Motor/Laporan` pada folder pengguna, de
 
 - Tauri 2 + Rust (rusqlite bundled, argon2 untuk hash password)
 - React 19 + TypeScript + Vite
-- Cetak thermal via Windows spooler RAW atau TCP printer jaringan (IP:9100)
+- Cetak thermal via Windows spooler RAW, TCP printer jaringan (IP:9100), atau Bluetooth RFCOMM (Android)
 - GitHub Actions CI + release multi-platform dengan Dependabot
