@@ -5,6 +5,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
 ### Ditambahkan
 
 - Halaman **Utang** kini menyediakan struk utang yang dapat dilihat, disimpan sebagai PDF, dan dicetak langsung ke printer thermal. Struk menampilkan total transaksi, pembayaran saat transaksi, total utang, jumlah yang sudah dibayar, dan sisa utang terkini.
