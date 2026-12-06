@@ -38,7 +38,18 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
             line_total INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_sales_created ON sales(created_at);
-        CREATE INDEX IF NOT EXISTS idx_sale_items_sale ON sale_items(sale_id);",
+        CREATE INDEX IF NOT EXISTS idx_sale_items_sale ON sale_items(sale_id);
+        CREATE TABLE IF NOT EXISTS sale_drafts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            cashier_id INTEGER NOT NULL,
+            cashier_name TEXT NOT NULL,
+            title TEXT NOT NULL,
+            discount INTEGER NOT NULL DEFAULT 0 CHECK (discount >= 0),
+            items_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_sale_drafts_updated ON sale_drafts(updated_at DESC);",
     )?;
     let migrations: [(&str, &str); 4] = [
         (
@@ -91,6 +102,48 @@ pub struct CheckoutInput {
     pub customer_id: Option<i64>,
     #[serde(default)]
     pub note: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftItem {
+    #[serde(default)]
+    pub product_id: Option<i64>,
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub name: String,
+    pub price: i64,
+    pub qty: i64,
+    #[serde(default)]
+    pub stock: i64,
+    #[serde(default)]
+    pub reseller: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveDraftInput {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub discount: i64,
+    pub items: Vec<DraftItem>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaleDraft {
+    pub id: i64,
+    pub title: String,
+    pub cashier_name: String,
+    pub discount: i64,
+    pub subtotal: i64,
+    pub total: i64,
+    pub item_count: i64,
+    pub items: Vec<DraftItem>,
+    pub created_at: String,
+    pub updated_at: String,
 }
 
 #[derive(Serialize)]
@@ -832,6 +885,171 @@ fn receipt_for(sale: &Sale, profile: &settings::Settings) -> Receipt {
     }
 }
 
+fn default_draft_title(items: &[DraftItem]) -> String {
+    let first = items
+        .first()
+        .map(|item| item.name.trim())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Draft transaksi");
+    let base: String = first.chars().take(60).collect();
+    let extra = items.len().saturating_sub(1);
+    if extra > 0 {
+        format!("{base} +{extra} item")
+    } else {
+        base
+    }
+}
+
+fn normalize_draft(input: &SaveDraftInput) -> Result<(String, i64, String), String> {
+    if input.items.is_empty() {
+        return Err("Keranjang masih kosong.".into());
+    }
+    if input.items.len() > 100 {
+        return Err("Draft maksimal berisi 100 baris item.".into());
+    }
+    if input.discount < 0 {
+        return Err("Diskon tidak boleh negatif.".into());
+    }
+
+    let mut subtotal = 0i64;
+    for item in &input.items {
+        let name = item.name.trim();
+        if name.is_empty() {
+            return Err("Nama item wajib diisi.".into());
+        }
+        if name.chars().count() > 160 {
+            return Err("Nama item terlalu panjang.".into());
+        }
+        if item.code.chars().count() > 80 {
+            return Err("Kode item terlalu panjang.".into());
+        }
+        if item.product_id.is_some_and(|id| id <= 0) {
+            return Err("Produk draft tidak valid.".into());
+        }
+        if item.qty <= 0 || item.qty > 1_000_000 {
+            return Err("Jumlah item draft tidak valid.".into());
+        }
+        if item.price < 0 || item.price > 1_000_000_000 {
+            return Err("Harga item draft tidak valid.".into());
+        }
+        if item.stock < 0 {
+            return Err("Stok item draft tidak valid.".into());
+        }
+        let line_total = item
+            .price
+            .checked_mul(item.qty)
+            .ok_or_else(|| "Total item draft terlalu besar.".to_string())?;
+        subtotal = subtotal
+            .checked_add(line_total)
+            .ok_or_else(|| "Total draft terlalu besar.".to_string())?;
+    }
+
+    let title = if input.title.trim().is_empty() {
+        default_draft_title(&input.items)
+    } else {
+        input.title.trim().chars().take(80).collect()
+    };
+    let discount = input.discount.min(subtotal);
+    let items_json = serde_json::to_string(&input.items).map_err(|e| e.to_string())?;
+    Ok((title, discount, items_json))
+}
+
+fn row_to_draft(row: &Row) -> rusqlite::Result<SaleDraft> {
+    let items_json: String = row.get(4)?;
+    let items: Vec<DraftItem> = serde_json::from_str(&items_json).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(error))
+    })?;
+    let discount: i64 = row.get(3)?;
+    let subtotal = items.iter().fold(0i64, |total, item| {
+        total.saturating_add(item.price.saturating_mul(item.qty))
+    });
+    Ok(SaleDraft {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        cashier_name: row.get(2)?,
+        discount: discount.min(subtotal),
+        subtotal,
+        total: subtotal.saturating_sub(discount.min(subtotal)),
+        item_count: items
+            .iter()
+            .fold(0i64, |total, item| total.saturating_add(item.qty)),
+        items,
+        created_at: row.get(5)?,
+        updated_at: row.get(6)?,
+    })
+}
+
+fn get_draft(conn: &Connection, id: i64) -> Result<SaleDraft, String> {
+    conn.query_row(
+        "SELECT id, title, cashier_name, discount, items_json, created_at, updated_at
+         FROM sale_drafts WHERE id = ?1",
+        params![id],
+        row_to_draft,
+    )
+    .optional()
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "Draft tidak ditemukan.".to_string())
+}
+
+fn save_draft_row(
+    conn: &Connection,
+    user: &AuthUser,
+    input: &SaveDraftInput,
+) -> Result<SaleDraft, String> {
+    let (title, discount, items_json) = normalize_draft(input)?;
+    conn.execute(
+        "INSERT INTO sale_drafts (cashier_id, cashier_name, title, discount, items_json)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![user.id, user.name, title, discount, items_json],
+    )
+    .map_err(|e| e.to_string())?;
+    get_draft(conn, conn.last_insert_rowid())
+}
+
+fn list_draft_rows(conn: &Connection) -> Result<Vec<SaleDraft>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, title, cashier_name, discount, items_json, created_at, updated_at
+             FROM sale_drafts ORDER BY updated_at DESC, id DESC LIMIT 100",
+        )
+        .map_err(|e| e.to_string())?;
+    stmt.query_map([], row_to_draft)
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())
+}
+
+fn delete_draft_row(conn: &Connection, id: i64) -> Result<(), String> {
+    let changed = conn
+        .execute("DELETE FROM sale_drafts WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    if changed == 0 {
+        return Err("Draft tidak ditemukan.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn save_sale_draft(state: State<AppState>, input: SaveDraftInput) -> Result<SaleDraft, String> {
+    let user = require_role(&state, ALL)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    save_draft_row(&conn, &user, &input)
+}
+
+#[tauri::command]
+pub fn list_sale_drafts(state: State<AppState>) -> Result<Vec<SaleDraft>, String> {
+    require_role(&state, ALL)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    list_draft_rows(&conn)
+}
+
+#[tauri::command]
+pub fn delete_sale_draft(state: State<AppState>, id: i64) -> Result<(), String> {
+    require_role(&state, ALL)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    delete_draft_row(&conn, id)
+}
+
 #[tauri::command]
 pub fn print_receipt(state: State<AppState>, sale_id: i64) -> Result<(), String> {
     require_role(&state, ALL)?;
@@ -1032,6 +1250,102 @@ mod tests {
         assert_eq!(amount, 50_000);
         assert_eq!(paid, 0);
         assert_eq!(status, "UNPAID");
+    }
+
+    fn draft_item(name: &str, price: i64, qty: i64) -> DraftItem {
+        DraftItem {
+            product_id: None,
+            code: "-".into(),
+            name: name.into(),
+            price,
+            qty,
+            stock: i64::MAX,
+            reseller: false,
+        }
+    }
+
+    #[test]
+    fn draft_can_be_saved_resumed_and_deleted() {
+        let conn = test_conn();
+        let saved = save_draft_row(
+            &conn,
+            &user(),
+            &SaveDraftInput {
+                title: "Servis Beat".into(),
+                discount: 5_000,
+                items: vec![
+                    draft_item("Jasa servis", 50_000, 1),
+                    draft_item("Oli mesin", 55_000, 2),
+                ],
+            },
+        )
+        .unwrap();
+
+        assert_eq!(saved.title, "Servis Beat");
+        assert_eq!(saved.subtotal, 160_000);
+        assert_eq!(saved.total, 155_000);
+        assert_eq!(saved.item_count, 3);
+        assert_eq!(saved.items.len(), 2);
+
+        let drafts = list_draft_rows(&conn).unwrap();
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(drafts[0].id, saved.id);
+        assert_eq!(drafts[0].discount, 5_000);
+
+        delete_draft_row(&conn, saved.id).unwrap();
+        assert!(list_draft_rows(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn draft_title_is_generated_and_discount_is_capped() {
+        let conn = test_conn();
+        let saved = save_draft_row(
+            &conn,
+            &user(),
+            &SaveDraftInput {
+                title: "  ".into(),
+                discount: 500_000,
+                items: vec![
+                    draft_item("Kampas rem", 35_000, 2),
+                    draft_item("Jasa pasang", 20_000, 1),
+                ],
+            },
+        )
+        .unwrap();
+
+        assert_eq!(saved.title, "Kampas rem +1 item");
+        assert_eq!(saved.discount, 90_000);
+        assert_eq!(saved.total, 0);
+    }
+
+    #[test]
+    fn draft_rejects_empty_or_invalid_items() {
+        let conn = test_conn();
+        let empty = save_draft_row(
+            &conn,
+            &user(),
+            &SaveDraftInput {
+                title: String::new(),
+                discount: 0,
+                items: Vec::new(),
+            },
+        )
+        .err()
+        .unwrap();
+        assert!(empty.contains("kosong"));
+
+        let invalid = save_draft_row(
+            &conn,
+            &user(),
+            &SaveDraftInput {
+                title: String::new(),
+                discount: 0,
+                items: vec![draft_item("", 10_000, 1)],
+            },
+        )
+        .err()
+        .unwrap();
+        assert!(invalid.contains("Nama item"));
     }
 
     #[test]

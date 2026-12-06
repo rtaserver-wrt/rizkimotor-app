@@ -15,6 +15,7 @@ import {
   IconX,
   IconMinus,
   IconPlus,
+  IconClock,
 } from "../icons";
 import { formatRupiah, stockLevel } from "../products";
 import {
@@ -23,8 +24,10 @@ import {
   type CashierProduct,
   type PaymentMethod,
   type Sale,
+  type SaleDraft,
+  type SaleDraftItem,
 } from "../sales";
-import { ErrorState, Modal, digitsOnly, useToast } from "../ui";
+import { ConfirmDialog, ErrorState, Modal, digitsOnly, formatDateTime, useToast } from "../ui";
 import { humanError } from "../errors";
 import { ReceiptView } from "../Receipt";
 import { settingsApi, type Settings } from "../settings";
@@ -41,6 +44,25 @@ type CartEntry = {
 };
 
 type ManualForm = { name: string; price: string; qty: string };
+
+function draftTitle(entries: CartEntry[]) {
+  const first = entries[0]?.name ?? "Draft transaksi";
+  const base = first.length > 60 ? `${first.slice(0, 60)}…` : first;
+  const extra = entries.length - 1;
+  return extra > 0 ? `${base} +${extra} item` : base;
+}
+
+function draftItems(entries: CartEntry[]): SaleDraftItem[] {
+  return entries.map((entry) => ({
+    productId: entry.productId,
+    code: entry.code,
+    name: entry.name,
+    price: entry.price,
+    qty: entry.qty,
+    stock: entry.stock,
+    reseller: entry.reseller,
+  }));
+}
 
 export default function KasirPage() {
   const toast = useToast();
@@ -59,7 +81,22 @@ export default function KasirPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<SaleDraft[]>([]);
+  const [showDrafts, setShowDrafts] = useState(false);
+  const [showSaveDraft, setShowSaveDraft] = useState(false);
+  const [draftTitleInput, setDraftTitleInput] = useState("");
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [resumingDraft, setResumingDraft] = useState(false);
+  const [deleteDraftTarget, setDeleteDraftTarget] = useState<SaleDraft | null>(null);
+  const [deletingDraft, setDeletingDraft] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  const loadDrafts = useCallback(() => {
+    salesApi
+      .listDrafts()
+      .then(setDrafts)
+      .catch(() => undefined);
+  }, []);
 
   const loadProducts = useCallback(() => {
     setLoading(true);
@@ -76,9 +113,10 @@ export default function KasirPage() {
 
   useEffect(() => {
     loadProducts();
+    loadDrafts();
     customersApi.list("").then(setCustomers).catch(() => undefined);
     settingsApi.get().then(setSettings).catch(() => undefined);
-  }, [loadProducts]);
+  }, [loadDrafts, loadProducts]);
 
   useEffect(() => {
     searchRef.current?.focus();
@@ -195,6 +233,152 @@ export default function KasirPage() {
     setShowManual(false);
   };
 
+  function openSaveDraft() {
+    if (cart.length === 0) return;
+    setDraftTitleInput(draftTitle(cart));
+    setShowSaveDraft(true);
+  }
+
+  async function saveDraft() {
+    if (savingDraft || cart.length === 0) return;
+    setSavingDraft(true);
+    try {
+      await salesApi.saveDraft({
+        title: draftTitleInput.trim(),
+        discount: discountValue,
+        items: draftItems(cart),
+      });
+      setShowSaveDraft(false);
+      setDraftTitleInput("");
+      setCart([]);
+      setDiscount("0");
+      setMobileCartOpen(false);
+      loadDrafts();
+      toast("success", "Draft disimpan. Keranjang kosong siap untuk transaksi baru.");
+      searchRef.current?.focus();
+    } catch (err) {
+      toast("error", humanError(err));
+    } finally {
+      setSavingDraft(false);
+    }
+  }
+
+  async function resumeDraft(draft: SaleDraft) {
+    if (resumingDraft || savingDraft) return;
+    setResumingDraft(true);
+    const hadCart = cart.length > 0;
+    try {
+      if (hadCart) {
+        await salesApi.saveDraft({
+          title: draftTitle(cart),
+          discount: discountValue,
+          items: draftItems(cart),
+        });
+      }
+
+      let latest = products;
+      try {
+        latest = await salesApi.listCashierProducts("");
+        setProducts(latest);
+      } catch {
+        // Tetap lanjutkan dengan daftar produk yang sudah ada.
+      }
+
+      const missing: string[] = [];
+      const lowStock: string[] = [];
+      let repriced = false;
+      const restored: CartEntry[] = draft.items.map((item, index) => {
+        if (item.productId === null) {
+          return {
+            ...item,
+            key: `m-${Date.now()}-${index}`,
+            stock: Number.MAX_SAFE_INTEGER,
+          };
+        }
+        const product = latest.find((entry) => entry.id === item.productId);
+        if (!product) {
+          missing.push(item.name);
+          return {
+            ...item,
+            key: `p-${item.productId}`,
+            stock: 0,
+          };
+        }
+        const useReseller = item.reseller && product.resellerPrice !== null;
+        const price = useReseller ? (product.resellerPrice as number) : product.sellPrice;
+        if (price !== item.price || useReseller !== item.reseller) repriced = true;
+        if (product.stock < item.qty) lowStock.push(product.name);
+        return {
+          ...item,
+          key: `p-${product.id}`,
+          code: product.code,
+          name: product.name,
+          price,
+          stock: product.stock,
+          reseller: useReseller,
+        };
+      });
+
+      await salesApi.deleteDraft(draft.id);
+      const restoredSubtotal = restored.reduce(
+        (sum, entry) => sum + entry.price * entry.qty,
+        0,
+      );
+      setCart(restored);
+      setDiscount(String(Math.min(draft.discount, restoredSubtotal)));
+      setShowDrafts(false);
+      setMobileCartOpen(false);
+      loadDrafts();
+
+      if (missing.length > 0) {
+        toast("error", `Produk tidak tersedia: ${missing.join(", ")}. Hapus item tersebut dari keranjang.`);
+      }
+      if (lowStock.length > 0) {
+        toast("error", `Stok tidak cukup untuk: ${lowStock.join(", ")}. Periksa jumlah item.`);
+      }
+      if (repriced) {
+        toast("info", "Harga produk disesuaikan dengan harga terbaru.");
+      }
+      toast(
+        "success",
+        hadCart
+          ? "Draft dilanjutkan. Keranjang sebelumnya otomatis disimpan sebagai draft."
+          : "Draft dilanjutkan.",
+      );
+      searchRef.current?.focus();
+    } catch (err) {
+      toast("error", humanError(err));
+    } finally {
+      setResumingDraft(false);
+    }
+  }
+
+  function requestDeleteDraft(draft: SaleDraft) {
+    setShowDrafts(false);
+    setDeleteDraftTarget(draft);
+  }
+
+  function cancelDeleteDraft() {
+    setDeleteDraftTarget(null);
+    setShowDrafts(true);
+  }
+
+  async function confirmDeleteDraft() {
+    if (!deleteDraftTarget || deletingDraft) return;
+    setDeletingDraft(true);
+    try {
+      await salesApi.deleteDraft(deleteDraftTarget.id);
+      setDeleteDraftTarget(null);
+      loadDrafts();
+      setShowDrafts(true);
+      toast("success", "Draft dihapus.");
+    } catch (err) {
+      toast("error", humanError(err));
+    } finally {
+      setDeletingDraft(false);
+    }
+  }
+
   const openPayment = useCallback(() => {
     if (cart.length === 0) return;
     setMobileCartOpen(false);
@@ -213,7 +397,14 @@ export default function KasirPage() {
         event.preventDefault();
         searchRef.current?.focus();
       }
-      if (event.key === "F9" && !showPayment && !receipt) {
+      if (
+        event.key === "F9" &&
+        !showPayment &&
+        !receipt &&
+        !showDrafts &&
+        !showSaveDraft &&
+        !deleteDraftTarget
+      ) {
         event.preventDefault();
         openPayment();
       }
@@ -224,7 +415,16 @@ export default function KasirPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mobileCartOpen, openPayment, receipt, showManual, showPayment]);
+  }, [
+    deleteDraftTarget,
+    mobileCartOpen,
+    openPayment,
+    receipt,
+    showDrafts,
+    showManual,
+    showPayment,
+    showSaveDraft,
+  ]);
 
   async function checkout(payload: {
     amount: number;
@@ -292,6 +492,9 @@ export default function KasirPage() {
               }}
             />
           </div>
+          <button type="button" className="btn btn-secondary" onClick={() => setShowDrafts(true)}>
+            <IconClock size={15} /> Draft{drafts.length > 0 ? ` (${drafts.length})` : ""}
+          </button>
           <button type="button" className="btn btn-secondary" onClick={() => setShowManual(true)}>
             <IconPackagePlus size={15} /> Item Manual
           </button>
@@ -455,6 +658,14 @@ export default function KasirPage() {
             <span>Grand Total</span>
             <strong>{formatRupiah(total)}</strong>
           </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-block"
+            disabled={cart.length === 0}
+            onClick={openSaveDraft}
+          >
+            <IconClock size={15} /> Simpan Draft
+          </button>
           <button type="button" className="btn btn-primary btn-lg btn-block" disabled={cart.length === 0} onClick={openPayment}>
             Buat Pesanan <span className="small" style={{ opacity: 0.7 }}>(F9)</span>
           </button>
@@ -478,6 +689,134 @@ export default function KasirPage() {
           </button>
         </div>
       ) : null}
+
+      <Modal
+        open={showDrafts}
+        title="Draft Transaksi"
+        subtitle={
+          cart.length > 0
+            ? "Keranjang aktif akan disimpan otomatis sebagai draft sebelum draft ini dilanjutkan."
+            : "Lanjutkan transaksi yang sudah disimpan."
+        }
+        onClose={() => setShowDrafts(false)}
+        wide
+      >
+        {drafts.length === 0 ? (
+          <div className="pos-empty">
+            <IconClock size={26} />
+            <p style={{ marginTop: "0.5rem" }}>Belum ada draft.</p>
+            <p>Simpan keranjang dari tombol Simpan Draft untuk membuat transaksi baru tanpa kehilangan item.</p>
+          </div>
+        ) : (
+          <div className="draft-list">
+            {drafts.map((draft) => (
+              <div className="draft-item" key={draft.id}>
+                <div className="draft-item-main">
+                  <strong className="draft-item-title">{draft.title}</strong>
+                  <span className="small muted">
+                    {draft.itemCount} item · {formatDateTime(draft.updatedAt)} · {draft.cashierName}
+                  </span>
+                  <span className="small muted">Total {formatRupiah(draft.total)}</span>
+                </div>
+                <div className="draft-item-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => resumeDraft(draft)}
+                    disabled={resumingDraft || savingDraft}
+                    aria-label={`Lanjutkan draft ${draft.title}`}
+                  >
+                    {resumingDraft ? "Memuat..." : "Lanjutkan"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon btn-sm"
+                    onClick={() => requestDeleteDraft(draft)}
+                    disabled={resumingDraft}
+                    title="Hapus draft"
+                    aria-label={`Hapus draft ${draft.title}`}
+                  >
+                    <IconTrash size={14} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={showSaveDraft}
+        title="Simpan Draft"
+        subtitle="Simpan keranjang ini, lalu mulai transaksi baru tanpa kehilangan item."
+        onClose={() => setShowSaveDraft(false)}
+      >
+        <div className="stack">
+          <label className="field">
+            <span>Nama draft</span>
+            <input
+              className="input"
+              value={draftTitleInput}
+              onChange={(event) => setDraftTitleInput(event.target.value)}
+              maxLength={80}
+              placeholder="mis. Servis Beat Budi"
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void saveDraft();
+                }
+              }}
+            />
+          </label>
+          <div className="draft-summary">
+            <div className="row-between small">
+              <span>{cart.reduce((sum, entry) => sum + entry.qty, 0)} item</span>
+              <span>{formatRupiah(subtotal)}</span>
+            </div>
+            <div className="row-between small muted">
+              <span>Diskon</span>
+              <span>-{formatRupiah(discountValue)}</span>
+            </div>
+            <div className="row-between">
+              <strong>Total draft</strong>
+              <strong>{formatRupiah(total)}</strong>
+            </div>
+          </div>
+          <p className="small muted">Draft tersimpan lokal di perangkat ini dan bisa dilanjutkan dari tombol Draft.</p>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setShowSaveDraft(false)}
+              disabled={savingDraft}
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={saveDraft}
+              disabled={savingDraft || cart.length === 0}
+            >
+              {savingDraft ? "Menyimpan..." : "Simpan & Transaksi Baru"}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={deleteDraftTarget !== null}
+        title="Hapus draft?"
+        description={
+          deleteDraftTarget
+            ? `Draft "${deleteDraftTarget.title}" akan dihapus permanen.`
+            : ""
+        }
+        confirmLabel="Hapus draft"
+        busy={deletingDraft}
+        onClose={cancelDeleteDraft}
+        onConfirm={confirmDeleteDraft}
+      />
 
       <PaymentModal
         open={showPayment}

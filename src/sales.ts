@@ -51,6 +51,35 @@ export type CheckoutInput = {
   note: string;
 };
 
+export type SaleDraftItem = {
+  productId: number | null;
+  code: string;
+  name: string;
+  price: number;
+  qty: number;
+  stock: number;
+  reseller: boolean;
+};
+
+export type SaleDraftInput = {
+  title: string;
+  discount: number;
+  items: SaleDraftItem[];
+};
+
+export type SaleDraft = {
+  id: number;
+  title: string;
+  cashierName: string;
+  discount: number;
+  subtotal: number;
+  total: number;
+  itemCount: number;
+  items: SaleDraftItem[];
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type SaleItem = {
   productId: number;
   code: string;
@@ -99,6 +128,9 @@ export const salesApi = {
   listCashierProducts: (search: string) =>
     invoke<CashierProduct[]>("list_cashier_products", { search }),
   checkout: (input: CheckoutInput) => invoke<Sale>("checkout", { input }),
+  listDrafts: () => invoke<SaleDraft[]>("list_sale_drafts"),
+  saveDraft: (input: SaleDraftInput) => invoke<SaleDraft>("save_sale_draft", { input }),
+  deleteDraft: (id: number) => invoke<void>("delete_sale_draft", { id }),
   listSales: (filter: SaleFilter = {}) =>
     invoke<SaleSummary[]>("list_sales", {
       search: filter.search ?? null,

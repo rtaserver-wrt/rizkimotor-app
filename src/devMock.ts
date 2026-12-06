@@ -152,6 +152,8 @@ const cashierProducts = products.map((p) => ({
 }));
 
 const saleDetails: Record<number, any> = { 1: saleDetail };
+let saleDrafts: any[] = [];
+let nextDraftId = 1;
 let nextId = 100;
 
 const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => {
@@ -383,6 +385,41 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       return detail;
     }
     case "print_receipt": return null;
+    case "list_sale_drafts": return saleDrafts;
+    case "save_sale_draft": {
+      const input = a.input;
+      const items = (input.items ?? []).map((item: any) => ({
+        productId: item.productId ?? null,
+        code: item.code ?? "-",
+        name: item.name,
+        price: item.price,
+        qty: item.qty,
+        stock: item.stock,
+        reseller: Boolean(item.reseller),
+      }));
+      const subtotal = items.reduce((sum: number, item: any) => sum + item.price * item.qty, 0);
+      const discount = Math.min(Math.max(Number(input.discount ?? 0), 0), subtotal);
+      const draft = {
+        id: nextDraftId++,
+        title: String(input.title ?? "").trim() || items[0]?.name || "Draft transaksi",
+        cashierName: "Rizki",
+        discount,
+        subtotal,
+        total: subtotal - discount,
+        itemCount: items.reduce((sum: number, item: any) => sum + item.qty, 0),
+        items,
+        createdAt: "2026-12-02 15:10:00",
+        updatedAt: "2026-12-02 15:10:00",
+      };
+      saleDrafts = [draft, ...saleDrafts];
+      return draft;
+    }
+    case "delete_sale_draft": {
+      const before = saleDrafts.length;
+      saleDrafts = saleDrafts.filter((draft) => draft.id !== a.id);
+      if (saleDrafts.length === before) throw new Error("Draft tidak ditemukan.");
+      return null;
+    }
     case "checkout": {
       const input = a.input;
       const items = input.items.map((line: any) => ({
