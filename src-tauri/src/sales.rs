@@ -881,6 +881,7 @@ fn receipt_for(sale: &Sale, profile: &settings::Settings) -> Receipt {
         total: sale.total,
         paid: sale.paid,
         change: sale.change,
+        debt: None,
         width: printer::char_width(profile.paper_width),
     }
 }

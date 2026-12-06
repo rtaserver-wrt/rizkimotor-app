@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { customersApi, type Customer } from "../customers";
 import { DEBT_STATUS_LABEL, debtsApi, type Debt, type DebtStatus, type DebtSummary } from "../debts";
-import { IconBanknote, IconPlus, IconSearch, IconWallet } from "../icons";
+import { DebtReceiptView } from "../DebtReceipt";
+import { printDebtReceipt } from "../debtReceiptPrint";
+import { IconBanknote, IconDownload, IconPlus, IconPrint, IconReceipt, IconSearch, IconWallet } from "../icons";
 import { formatRupiah } from "../products";
 import { salesApi } from "../sales";
+import { settingsApi, type Settings } from "../settings";
 import { ErrorState, formatDate, digitsOnly, useToast } from "../ui";
 import { Modal } from "../ui";
 import { humanError } from "../errors";
@@ -27,6 +30,10 @@ export default function DebtsPage() {
   const [newAmount, setNewAmount] = useState("");
   const [newNote, setNewNote] = useState("");
   const [creating, setCreating] = useState(false);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [receipt, setReceipt] = useState<Debt | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const [savingPdf, setSavingPdf] = useState(false);
 
   const loadCustomers = useCallback(() => {
     setLoadingCustomers(true);
@@ -63,6 +70,10 @@ export default function DebtsPage() {
   useEffect(() => {
     loadCustomers();
   }, [loadCustomers]);
+
+  useEffect(() => {
+    settingsApi.get().then(setSettings).catch(() => undefined);
+  }, []);
 
   function openAdd() {
     setNewCustomerId("");
@@ -136,6 +147,36 @@ export default function DebtsPage() {
       toast("error", humanError(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const openReceipt = (debt: Debt) => {
+    setReceipt(debt);
+  };
+
+  const saveReceiptPdf = () => {
+    if (!receipt) return;
+    setSavingPdf(true);
+    try {
+      printDebtReceipt(receipt, settings);
+      toast("info", "Dialog cetak dibuka. Pilih Simpan sebagai PDF.");
+    } catch (err) {
+      toast("error", humanError(err));
+    } finally {
+      setSavingPdf(false);
+    }
+  };
+
+  const printReceipt = async () => {
+    if (!receipt) return;
+    setPrinting(true);
+    try {
+      await debtsApi.printReceipt(receipt.id);
+      toast("success", "Struk utang dikirim ke printer.");
+    } catch (err) {
+      toast("error", humanError(err));
+    } finally {
+      setPrinting(false);
     }
   };
 
@@ -271,6 +312,9 @@ export default function DebtsPage() {
                       </td>
                       <td className="num nowrap small" data-label="Tanggal">{formatDate(debt.createdAt)}</td>
                       <td className="actions">
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => openReceipt(debt)}>
+                          <IconReceipt size={14} /> Struk
+                        </button>
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
@@ -479,6 +523,52 @@ export default function DebtsPage() {
             <div className="kv"><span>Total utang</span><strong>{formatRupiah(detail.amount)}</strong></div>
             <div className="kv"><span>Sudah dibayar</span><strong>{formatRupiah(detail.paid)}</strong></div>
             <div className="kv"><span>Sisa</span><strong className="text-amber">{formatRupiah(detail.amount - detail.paid)}</strong></div>
+            <div className="form-actions">
+              <button type="button" className="btn btn-secondary" onClick={() => setDetail(null)}>Tutup</button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setDetail(null);
+                  openReceipt(detail);
+                }}
+              >
+                <IconReceipt size={15} /> Lihat Struk
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={receipt !== null}
+        title="Struk Utang"
+        subtitle={receipt ? `${receipt.customerName} · ${receipt.invoice}` : undefined}
+        onClose={() => setReceipt(null)}
+        wide
+      >
+        {receipt ? (
+          <div className="stack">
+            <DebtReceiptView debt={receipt} settings={settings} />
+            <div className="form-actions">
+              <button type="button" className="btn btn-secondary" onClick={() => setReceipt(null)}>Tutup</button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={saveReceiptPdf}
+                disabled={savingPdf || printing}
+              >
+                <IconDownload size={15} /> {savingPdf ? "Menyiapkan..." : "Simpan PDF"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void printReceipt()}
+                disabled={printing || savingPdf}
+              >
+                <IconPrint size={15} /> {printing ? "Mencetak..." : "Cetak Struk"}
+              </button>
+            </div>
           </div>
         ) : null}
       </Modal>

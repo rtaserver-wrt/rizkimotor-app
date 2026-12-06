@@ -385,6 +385,7 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       return detail;
     }
     case "print_receipt": return null;
+    case "print_debt_receipt": return null;
     case "list_sale_drafts": return saleDrafts;
     case "save_sale_draft": {
       const input = a.input;

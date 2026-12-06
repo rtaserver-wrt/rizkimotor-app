@@ -17,6 +17,13 @@ pub struct ReceiptItem {
     pub total: i64,
 }
 
+/// Ringkasan utang yang dicetak pada struk khusus utang.
+pub struct ReceiptDebt {
+    pub amount: i64,
+    pub paid: i64,
+    pub remaining: i64,
+}
+
 pub struct Receipt {
     /// Cetak logo toko di atas nama toko.
     pub logo: bool,
@@ -39,6 +46,8 @@ pub struct Receipt {
     pub total: i64,
     pub paid: i64,
     pub change: i64,
+    /// Ringkasan utang. Kosong berarti struk penjualan biasa.
+    pub debt: Option<ReceiptDebt>,
     /// Jumlah karakter per baris: 32 untuk kertas 58 mm, 48 untuk 80 mm.
     pub width: usize,
 }
@@ -145,9 +154,16 @@ pub fn render(receipt: &Receipt) -> Vec<u8> {
 
     out.extend_from_slice(&[ESC, b'a', 0]);
     push_line(&mut out, &"-".repeat(w));
+    if receipt.debt.is_some() {
+        out.extend_from_slice(&[ESC, b'E', 1]);
+        push_line(&mut out, "STRUK UTANG");
+        out.extend_from_slice(&[ESC, b'E', 0]);
+    }
     push_line(&mut out, &format!("No   : {}", receipt.invoice));
     push_line(&mut out, &format!("Tgl  : {}", receipt.date));
-    push_line(&mut out, &format!("Kasir: {}", receipt.cashier));
+    if !receipt.cashier.trim().is_empty() {
+        push_line(&mut out, &format!("Kasir: {}", receipt.cashier));
+    }
     if !receipt.customer.trim().is_empty() {
         push_line(&mut out, &format!("Pelanggan: {}", receipt.customer));
     }
@@ -165,15 +181,25 @@ pub fn render(receipt: &Receipt) -> Vec<u8> {
     }
 
     push_line(&mut out, &"-".repeat(w));
-    push_line(&mut out, &two_cols("Subtotal", &money(receipt.subtotal), w));
-    if receipt.discount > 0 {
-        push_line(&mut out, &two_cols("Diskon", &format!("-{}", money(receipt.discount)), w));
+    if receipt.debt.is_none() {
+        push_line(&mut out, &two_cols("Subtotal", &money(receipt.subtotal), w));
+        if receipt.discount > 0 {
+            push_line(&mut out, &two_cols("Diskon", &format!("-{}", money(receipt.discount)), w));
+        }
     }
     out.extend_from_slice(&[ESC, b'E', 1]);
     push_line(&mut out, &two_cols("TOTAL", &money(receipt.total), w));
     out.extend_from_slice(&[ESC, b'E', 0]);
     push_line(&mut out, &two_cols(&format!("Bayar ({})", receipt.method), &money(receipt.paid), w));
-    push_line(&mut out, &two_cols("Kembali", &money(receipt.change), w));
+    if let Some(debt) = &receipt.debt {
+        push_line(&mut out, &two_cols("Total utang", &money(debt.amount), w));
+        push_line(&mut out, &two_cols("Sudah dibayar", &money(debt.paid), w));
+        out.extend_from_slice(&[ESC, b'E', 1]);
+        push_line(&mut out, &two_cols("Sisa utang", &money(debt.remaining), w));
+        out.extend_from_slice(&[ESC, b'E', 0]);
+    } else {
+        push_line(&mut out, &two_cols("Kembali", &money(receipt.change), w));
+    }
     push_line(&mut out, &"-".repeat(w));
 
     out.extend_from_slice(&[ESC, b'a', 1]);
@@ -212,6 +238,7 @@ pub fn sample_receipt(settings: &Settings) -> Receipt {
         total: 120_000,
         paid: 150_000,
         change: 30_000,
+        debt: None,
         width: char_width(settings.paper_width),
     }
 }
@@ -483,6 +510,7 @@ mod tests {
             total: 65_000,
             paid: 100_000,
             change: 35_000,
+            debt: None,
             width: char_width(width),
         }
     }
@@ -589,6 +617,23 @@ mod tests {
         let text = String::from_utf8_lossy(&bytes);
         assert!(text.contains("KAMPAS REM DEPAN ORIGINAL YAMAHA"));
         assert!(!text.contains("Kampas Rem Depan Original Yamaha"));
+    }
+
+    #[test]
+    fn debt_receipt_shows_current_outstanding() {
+        let mut r = receipt(58);
+        r.debt = Some(ReceiptDebt {
+            amount: 80_000,
+            paid: 30_000,
+            remaining: 50_000,
+        });
+        let text = String::from_utf8_lossy(&render(&r)).to_string();
+        assert!(text.contains("STRUK UTANG"));
+        assert!(text.contains("TOTAL UTANG") || text.contains("Total utang"));
+        assert!(text.contains("SUDAH DIBAYAR") || text.contains("Sudah dibayar"));
+        assert!(text.contains("SISA UTANG") || text.contains("Sisa utang"));
+        assert!(text.contains("50.000"));
+        assert!(!text.contains("Kembali"));
     }
 
     #[test]

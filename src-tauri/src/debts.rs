@@ -1,4 +1,5 @@
 use crate::auth::{require_role, AppState, Role};
+use crate::printer::{self, Receipt, ReceiptDebt, ReceiptItem};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::State;
@@ -230,6 +231,49 @@ pub fn pay_debt(state: State<AppState>, id: i64, amount: i64) -> Result<Debt, St
     require_role(&state, ALL)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     pay_debt_row(&conn, id, amount)
+}
+
+#[tauri::command]
+pub fn print_debt_receipt(state: State<AppState>, id: i64) -> Result<(), String> {
+    require_role(&state, ALL)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    let debt = get_debt(&conn, id)?;
+    let profile = crate::settings::load(&conn);
+    let receipt = Receipt {
+        logo: profile.receipt_logo,
+        store_name: profile.store_name.clone(),
+        store_address: profile.store_address.clone(),
+        store_phone: profile.store_phone.clone(),
+        footer: profile.receipt_footer.clone(),
+        invoice: debt.invoice.clone(),
+        date: debt.created_at.clone(),
+        cashier: String::new(),
+        customer: debt.customer_name.clone(),
+        method: "Utang".into(),
+        price_type: String::new(),
+        items: debt
+            .items
+            .iter()
+            .map(|item| ReceiptItem {
+                name: item.name.clone(),
+                qty: item.qty,
+                price: item.price,
+                total: item.line_total,
+            })
+            .collect(),
+        subtotal: debt.transaction_total,
+        discount: 0,
+        total: debt.transaction_total,
+        paid: debt.transaction_paid,
+        change: 0,
+        debt: Some(ReceiptDebt {
+            amount: debt.amount,
+            paid: debt.paid,
+            remaining: (debt.amount - debt.paid).max(0),
+        }),
+        width: printer::char_width(profile.paper_width),
+    };
+    printer::print(&profile, &printer::render(&receipt)).map(|_| ())
 }
 
 #[cfg(test)]

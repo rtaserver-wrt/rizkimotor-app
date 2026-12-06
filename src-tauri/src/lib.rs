@@ -56,6 +56,7 @@ pub fn run() {
             debts::list_debts,
             debts::debt_summary,
             debts::pay_debt,
+            debts::print_debt_receipt,
             sales::checkout,
             sales::save_sale_draft,
             sales::list_sale_drafts,

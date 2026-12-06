@@ -5,6 +5,10 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Ditambahkan
+
+- Halaman **Utang** kini menyediakan struk utang yang dapat dilihat, disimpan sebagai PDF, dan dicetak langsung ke printer thermal. Struk menampilkan total transaksi, pembayaran saat transaksi, total utang, jumlah yang sudah dibayar, dan sisa utang terkini.
+
 ### Diubah
 
 - Nama produk kini ditampilkan dengan huruf kapital di struk, katalog, keranjang, laporan, daftar belanja, dan tabel transaksi agar lebih rapi dan mudah dibaca.

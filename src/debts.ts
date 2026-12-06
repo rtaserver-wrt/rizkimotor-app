@@ -45,4 +45,5 @@ export const debtsApi = {
     invoke<Debt[]>("list_debts", { status: status ?? null, search: search || null }),
   summary: () => invoke<DebtSummary>("debt_summary"),
   pay: (id: number, amount: number) => invoke<Debt>("pay_debt", { id, amount }),
+  printReceipt: (id: number) => invoke<void>("print_debt_receipt", { id }),
 };
