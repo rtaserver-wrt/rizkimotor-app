@@ -5,6 +5,13 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
+### Ditambahkan
+
+- Pencatatan utang manual langsung dari halaman **Utang** tanpa membuka kasir: pilih pelanggan, isi keterangan dan nominal, lalu sistem membuat invoice utang baru. Stok tidak berubah karena tidak ada produk yang dipotong.
+- Input item manual di kasir kini cukup **nama dan jumlah**. Harga dapat diisi saat menambah item atau dikosongkan (0), lalu tetap dapat diisi atau diubah langsung di keranjang sebelum pembayaran; tombol pesanan terkunci sampai semua item manual memiliki harga.
+
 ## [0.4.0] - 2026-12-06
 
 ### Ditambahkan
