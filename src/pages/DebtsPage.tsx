@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { customersApi, type Customer } from "../customers";
 import { DEBT_STATUS_LABEL, debtsApi, type Debt, type DebtStatus, type DebtSummary } from "../debts";
-import { IconBanknote, IconSearch, IconWallet } from "../icons";
+import { IconBanknote, IconPlus, IconSearch, IconWallet } from "../icons";
 import { formatRupiah } from "../products";
+import { salesApi } from "../sales";
 import { ErrorState, formatDate, digitsOnly, useToast } from "../ui";
 import { Modal } from "../ui";
 import { humanError } from "../errors";
@@ -18,6 +20,22 @@ export default function DebtsPage() {
   const [paying, setPaying] = useState<Debt | null>(null);
   const [amount, setAmount] = useState("");
   const [saving, setSaving] = useState(false);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [loadingCustomers, setLoadingCustomers] = useState(true);
+  const [adding, setAdding] = useState(false);
+  const [newCustomerId, setNewCustomerId] = useState("");
+  const [newAmount, setNewAmount] = useState("");
+  const [newNote, setNewNote] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  const loadCustomers = useCallback(() => {
+    setLoadingCustomers(true);
+    customersApi
+      .list("")
+      .then((list) => setCustomers(list.filter((customer) => customer.active)))
+      .catch((err) => toast("error", humanError(err)))
+      .finally(() => setLoadingCustomers(false));
+  }, [toast]);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -41,6 +59,59 @@ export default function DebtsPage() {
     const timer = window.setTimeout(load, 180);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  useEffect(() => {
+    loadCustomers();
+  }, [loadCustomers]);
+
+  function openAdd() {
+    setNewCustomerId("");
+    setNewAmount("");
+    setNewNote("");
+    setAdding(true);
+    loadCustomers();
+  }
+
+  async function submitNewDebt() {
+    if (creating) return;
+    const customer = customers.find((item) => item.id === Number(newCustomerId));
+    const value = Number(digitsOnly(newAmount));
+    if (!customer) return toast("error", "Pilih pelanggan terlebih dahulu.");
+    if (value <= 0) return toast("error", "Nominal utang harus lebih dari nol.");
+
+    setCreating(true);
+    try {
+      const description = newNote.trim() || "Utang manual";
+      const sale = await salesApi.checkout({
+        items: [
+          {
+            productId: null,
+            name: description,
+            code: "UTANG",
+            price: value,
+            qty: 1,
+          },
+        ],
+        discount: 0,
+        paid: 0,
+        method: "utang",
+        customerId: customer.id,
+        note: `Utang manual: ${description}`,
+      });
+      toast(
+        "success",
+        `Utang ${customer.name} sebesar ${formatRupiah(value)} tercatat dengan invoice ${sale.invoice}.`,
+      );
+      setAdding(false);
+      setNewAmount("");
+      setNewNote("");
+      load();
+    } catch (err) {
+      toast("error", humanError(err));
+    } finally {
+      setCreating(false);
+    }
+  }
 
   const openPay = (debt: Debt) => {
     setPaying(debt);
@@ -77,6 +148,9 @@ export default function DebtsPage() {
           <h1>Utang</h1>
           <p>Pantau piutang pelanggan dan catat pembayaran.</p>
         </div>
+        <button type="button" className="btn btn-primary" onClick={openAdd}>
+          <IconPlus size={15} /> Catat Utang
+        </button>
       </header>
 
       <div className="stat-grid">
@@ -144,7 +218,9 @@ export default function DebtsPage() {
           <div className="empty-state">
             <div className="empty-icon"><IconWallet size={30} /></div>
             <p className="empty-title">Tidak ada catatan utang</p>
-            <p className="empty-description">Transaksi dengan metode utang akan tercatat di sini.</p>
+            <p className="empty-description">
+              Transaksi dengan metode utang atau utang yang dicatat manual akan muncul di sini.
+            </p>
           </div>
         ) : (
           <div className="table-wrap">
@@ -212,6 +288,102 @@ export default function DebtsPage() {
           </div>
         )}
       </section>
+
+      <Modal
+        open={adding}
+        title="Catat Utang Baru"
+        subtitle="Buat catatan utang pelanggan tanpa membuka kasir."
+        onClose={() => setAdding(false)}
+      >
+        {customers.length === 0 && loadingCustomers ? (
+          <div className="stack">
+            <p className="small muted">Memuat daftar pelanggan...</p>
+          </div>
+        ) : customers.length === 0 ? (
+          <div className="stack">
+            <p className="small muted">
+              Belum ada pelanggan aktif. Tambahkan pelanggan terlebih dahulu di menu Pelanggan,
+              lalu catat utangnya di sini.
+            </p>
+            <div className="form-actions">
+              <button type="button" className="btn btn-secondary" onClick={() => setAdding(false)}>
+                Tutup
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="stack">
+            <label className="field">
+              <span>Pelanggan</span>
+              <select
+                className="select"
+                value={newCustomerId}
+                onChange={(event) => setNewCustomerId(event.target.value)}
+                autoFocus
+              >
+                <option value="">Pilih pelanggan...</option>
+                {customers.map((customer) => (
+                  <option key={customer.id} value={customer.id}>
+                    {customer.name}
+                    {customer.phone ? ` · ${customer.phone}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Keterangan utang</span>
+              <input
+                className="input"
+                value={newNote}
+                onChange={(event) => setNewNote(event.target.value)}
+                maxLength={120}
+                placeholder="mis. Servis bulan lalu"
+              />
+            </label>
+            <label className="field">
+              <span>Nominal utang</span>
+              <input
+                className="input"
+                inputMode="numeric"
+                value={newAmount}
+                onChange={(event) => setNewAmount(digitsOnly(event.target.value))}
+                placeholder="0"
+              />
+            </label>
+            {newAmount ? (
+              <p className="small muted" style={{ marginTop: "-0.35rem" }}>
+                {formatRupiah(Number(digitsOnly(newAmount)))}
+              </p>
+            ) : null}
+            <p className="small muted">
+              Utang dicatat sebagai transaksi utang baru dengan invoice. Stok tidak berubah
+              karena tidak ada produk yang dipotong.
+            </p>
+            <div className="form-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setAdding(false)}
+                disabled={creating}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={submitNewDebt}
+                disabled={
+                  creating ||
+                  !newCustomerId ||
+                  Number(digitsOnly(newAmount)) <= 0
+                }
+              >
+                {creating ? "Menyimpan..." : "Simpan Utang"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={paying !== null}

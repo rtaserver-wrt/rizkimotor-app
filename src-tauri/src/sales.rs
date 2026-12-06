@@ -1252,6 +1252,42 @@ mod tests {
         assert_eq!(status, "UNPAID");
     }
 
+    #[test]
+    fn manual_debt_creates_invoice_without_stock_change() {
+        let mut conn = test_conn();
+        let sale = create_sale(
+            &mut conn,
+            &user(),
+            input(
+                vec![manual("Servis bulan lalu", 125_000, 1)],
+                0,
+                0,
+                "utang",
+                Some(1),
+            ),
+        )
+        .unwrap();
+
+        assert_eq!(sale.method, "utang");
+        assert_eq!(sale.total, 125_000);
+        assert_eq!(stock_of(&conn, "KR-01"), 5);
+        let movements: i64 = conn
+            .query_row("SELECT COUNT(*) FROM stock_movements", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(movements, 0);
+
+        let (amount, paid, status): (i64, i64, String) = conn
+            .query_row(
+                "SELECT amount, paid, status FROM debts WHERE transaction_id = ?1",
+                params![sale.id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(amount, 125_000);
+        assert_eq!(paid, 0);
+        assert_eq!(status, "UNPAID");
+    }
+
     fn draft_item(name: &str, price: i64, qty: i64) -> DraftItem {
         DraftItem {
             product_id: None,
