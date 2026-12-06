@@ -154,6 +154,15 @@ export default function KasirPage() {
     (entry) => entry.productId === null && entry.price <= 0,
   ).length;
 
+  useEffect(() => {
+    if (!mobileCartOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileCartOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileCartOpen]);
+
   const addProduct = (product: CashierProduct, reseller: boolean) => {
     if (product.stock <= 0) {
       toast("error", `Stok ${product.name} habis.`);
@@ -583,7 +592,13 @@ export default function KasirPage() {
       </section>
 
       {mobileCartOpen ? (
-        <div className="mobile-cart-backdrop" onClick={() => setMobileCartOpen(false)} aria-hidden="true" />
+        <button
+          type="button"
+          className="mobile-cart-backdrop backdrop-dismiss"
+          onClick={() => setMobileCartOpen(false)}
+          aria-label="Tutup keranjang"
+          tabIndex={-1}
+        />
       ) : null}
 
       <aside id="cart-panel" className={`cart-panel ${mobileCartOpen ? "mobile-open" : ""}`} aria-label="Keranjang">

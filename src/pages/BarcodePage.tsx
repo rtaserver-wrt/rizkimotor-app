@@ -204,20 +204,27 @@ export default function BarcodePage() {
               <tbody>
                 {filtered.map((product) => {
                   const qty = selected[product.id] ?? 0;
+                  const isPreviewed = preview?.id === product.id;
                   return (
-                    <tr key={product.id} onClick={() => setPreviewId(product.id)} style={{ cursor: "pointer" }}>
-                      <td data-label="Cetak" onClick={(event) => event.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          checked={qty > 0}
-                          onChange={(event) => toggle(product, event.target.checked ? 1 : 0)}
-                          aria-label={`Pilih ${product.name}`}
-                          style={{ width: 16, height: 16, accentColor: "var(--primary)" }}
-                        />
+                    <tr key={product.id} className={isPreviewed ? "is-selected" : undefined}>
+                      <td data-label="Cetak">
+                        <label className="checkbox-hit">
+                          <input
+                            type="checkbox"
+                            checked={qty > 0}
+                            onChange={(event) => toggle(product, event.target.checked ? 1 : 0)}
+                            aria-label={`Pilih ${product.name}`}
+                          />
+                        </label>
                       </td>
                       <td className="cell-primary">
-                        <button type="button" className="row-link" onClick={(event) => { event.stopPropagation(); setPreviewId(product.id); }}>
-                        {product.name}
+                        <button
+                          type="button"
+                          className="row-link"
+                          aria-current={isPreviewed ? "true" : undefined}
+                          onClick={() => setPreviewId(product.id)}
+                        >
+                          {product.name}
                         </button>
                         <p className="small muted">{product.code}</p>
                         {product.secondName ? <p className="small muted">{product.secondName}</p> : null}
@@ -231,7 +238,7 @@ export default function BarcodePage() {
                         </div>
                       </td>
                       <td className="num" data-label="Stok">{product.stock}</td>
-                      <td className="qty-cell" data-label="Jumlah" onClick={(event) => event.stopPropagation()}>
+                      <td className="qty-cell" data-label="Jumlah">
                         <input
                           className="input"
                           inputMode="numeric"

@@ -136,11 +136,12 @@ export default function TransactionsPage() {
                   <th>Metode</th>
                   <th className="num">Item</th>
                   <th className="num">Total</th>
+                  <th className="actions">Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((sale) => (
-                  <tr key={sale.id} onClick={() => openDetail(sale.id)} style={{ cursor: "pointer" }}>
+                  <tr key={sale.id}>
                     <td className="mono cell-primary"><button type="button" className="row-link" onClick={() => openDetail(sale.id)}>{sale.invoice}</button></td>
                     <td className="nowrap small" data-label="Waktu">{formatDateTime(sale.createdAt)}</td>
                     <td data-label="Kasir">{sale.cashierName}</td>
@@ -150,6 +151,13 @@ export default function TransactionsPage() {
                     </td>
                     <td className="num" data-label="Item">{sale.itemCount}</td>
                     <td className="num nowrap" data-label="Total">{formatRupiah(sale.total)}</td>
+                    <td className="actions">
+                      <div className="row-actions">
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => openDetail(sale.id)}>
+                          Detail
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

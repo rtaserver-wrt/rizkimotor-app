@@ -128,10 +128,12 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
     <div className={`app-shell ${menuOpen ? "menu-open" : ""}`}>
       <a className="skip-link" href="#konten-utama">Lewati ke konten</a>
       {menuOpen ? (
-        <div
-          className="modal-backdrop sidebar-backdrop"
+        <button
+          type="button"
+          className="modal-backdrop sidebar-backdrop backdrop-dismiss"
           onClick={() => setMenuOpen(false)}
-          aria-hidden="true"
+          aria-label="Tutup menu"
+          tabIndex={-1}
         />
       ) : null}
       <aside id="app-sidebar" className={`sidebar ${menuOpen ? "open" : ""}`} aria-label="Menu utama">
