@@ -13,10 +13,11 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   NDK_VERSION: 28.2.13676358
+  BUILD_TOOLS_VERSION: 36.0.0
 
 jobs:
   build-apk:
-    name: Build unsigned release APK (arm64)
+    name: Build signed release APK (arm64)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -38,7 +39,7 @@ jobs:
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses > /dev/null
-          sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;${NDK_VERSION}"
+          sdkmanager "platforms;android-37.0" "build-tools;${BUILD_TOOLS_VERSION}" "ndk;${NDK_VERSION}"
           echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
@@ -52,28 +53,68 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build unsigned release APK
+      - name: Check signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=()
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Secret penandatanganan belum diatur: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Configure release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/rizkimotor-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          {
+            echo "storeFile=$KEYSTORE"
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+          } > src-tauri/gen/android/app/keystore.properties
+
+      - name: Build signed release APK
         run: npm run tauri -- android build --apk --target aarch64
 
-      - name: Collect APK
+      - name: Verify signature and collect APK
         shell: bash
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
-          mkdir -p release
-          APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*unsigned*.apk' -print -quit)"
+          APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' ! -name '*unsigned*' -print -quit)"
           if [ -z "$APK" ]; then
-            echo "::error::APK release tanpa tanda tangan tidak ditemukan."
+            echo "::error::APK release yang sudah ditandatangani tidak ditemukan."
             find src-tauri/gen/android/app/build/outputs -name '*.apk' || true
             exit 1
           fi
-          cp "$APK" "release/RizkiMotor_${VERSION}_android-arm64_unsigned.apk"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --print-certs "$APK"
+          mkdir -p release
+          cp "$APK" "release/RizkiMotor_${VERSION}_android-arm64.apk"
           ls -lh release
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/rizkimotor-release.jks" src-tauri/gen/android/app/keystore.properties
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: rizkimotor-android-arm64-unsigned
+          name: rizkimotor-android-arm64-signed
           path: release/*.apk
           if-no-files-found: error
           retention-days: 14
