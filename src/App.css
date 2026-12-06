@@ -453,6 +453,11 @@ td .price-codes { margin-top: 0; }
 .cart-item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.4rem; margin-bottom: 0.35rem; }
 .cart-item-name { font-size: var(--font-size-sm); font-weight: 600; line-height: 1.25; }
 .cart-item-price { font-size: var(--font-size-sm); color: var(--primary); font-family: var(--font-mono); }
+.cart-price-edit { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.2rem; }
+.cart-price-edit > span { font-size: var(--font-size-xs); color: var(--text-secondary); font-weight: 600; }
+.cart-price-input { width: 112px; min-height: 28px; padding: 0.18rem 0.4rem; text-align: right; font-family: var(--font-mono); font-size: var(--font-size-sm); }
+.cart-price-input.missing { border-color: var(--amber); }
+.cart-price-warning { margin: 0; color: var(--amber); font-size: var(--font-size-xs); text-align: center; }
 .cart-item-total { font-size: var(--font-size-sm); font-weight: 700; }
 .cart-item-bottom { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
 .qty-controls { display: flex; align-items: center; gap: 0.2rem; }

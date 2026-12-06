@@ -150,6 +150,9 @@ export default function KasirPage() {
   const subtotal = cart.reduce((sum, entry) => sum + entry.price * entry.qty, 0);
   const discountValue = Math.min(Math.max(Number(discount) || 0, 0), subtotal);
   const total = subtotal - discountValue;
+  const unpricedManualCount = cart.filter(
+    (entry) => entry.productId === null && entry.price <= 0,
+  ).length;
 
   const addProduct = (product: CashierProduct, reseller: boolean) => {
     if (product.stock <= 0) {
@@ -211,15 +214,14 @@ export default function KasirPage() {
 
   const addManual = () => {
     const name = manual.name.trim();
-    const price = Number(digitsOnly(manual.price));
+    const price = Number(digitsOnly(manual.price)) || 0;
     const qty = Number(digitsOnly(manual.qty)) || 0;
     if (!name) return toast("error", "Nama item wajib diisi.");
-    if (price <= 0) return toast("error", "Harga item harus lebih dari nol.");
     if (qty <= 0) return toast("error", "Jumlah item harus lebih dari nol.");
     setCart((current) => [
       ...current,
       {
-        key: `m-${Date.now()}` ,
+        key: `m-${Date.now()}`,
         productId: null,
         code: "-",
         name,
@@ -231,6 +233,18 @@ export default function KasirPage() {
     ]);
     setManual({ name: "", price: "", qty: "1" });
     setShowManual(false);
+    if (price <= 0) {
+      toast("info", "Item manual ditambahkan. Isi harganya langsung di keranjang.");
+    }
+  };
+
+  const updateManualPrice = (key: string, raw: string) => {
+    const price = Number(digitsOnly(raw)) || 0;
+    setCart((current) =>
+      current.map((entry) =>
+        entry.key === key && entry.productId === null ? { ...entry, price } : entry,
+      ),
+    );
   };
 
   function openSaveDraft() {
@@ -381,9 +395,13 @@ export default function KasirPage() {
 
   const openPayment = useCallback(() => {
     if (cart.length === 0) return;
+    if (unpricedManualCount > 0) {
+      toast("error", "Isi harga item manual di keranjang sebelum membuat pesanan.");
+      return;
+    }
     setMobileCartOpen(false);
     setShowPayment(true);
-  }, [cart.length]);
+  }, [cart.length, toast, unpricedManualCount]);
 
   useEffect(() => {
     if (cart.length === 0) setMobileCartOpen(false);
@@ -607,10 +625,25 @@ export default function KasirPage() {
                 <div className="cart-item-top">
                   <div style={{ minWidth: 0 }}>
                     <p className="cart-item-name">{entry.name}</p>
-                    <p className="cart-item-price">
-                      {formatRupiah(entry.price)}
-                      {entry.reseller ? <span className="tag" style={{ marginLeft: 4 }}>Reseller</span> : null}
-                    </p>
+                    {entry.productId === null ? (
+                      <div className="cart-price-edit">
+                        <span>Harga</span>
+                        <input
+                          className={`input cart-price-input ${entry.price <= 0 ? "missing" : ""}`}
+                          aria-label={`Harga ${entry.name}`}
+                          inputMode="numeric"
+                          value={entry.price ? entry.price.toLocaleString("id-ID") : ""}
+                          placeholder="Isi harga"
+                          onChange={(event) => updateManualPrice(entry.key, event.target.value)}
+                          onFocus={(event) => event.currentTarget.select()}
+                        />
+                      </div>
+                    ) : (
+                      <p className="cart-item-price">
+                        {formatRupiah(entry.price)}
+                        {entry.reseller ? <span className="tag" style={{ marginLeft: 4 }}>Reseller</span> : null}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -666,7 +699,17 @@ export default function KasirPage() {
           >
             <IconClock size={15} /> Simpan Draft
           </button>
-          <button type="button" className="btn btn-primary btn-lg btn-block" disabled={cart.length === 0} onClick={openPayment}>
+          {unpricedManualCount > 0 ? (
+            <p className="cart-price-warning">
+              Isi harga {unpricedManualCount} item manual di keranjang sebelum membuat pesanan.
+            </p>
+          ) : null}
+          <button
+            type="button"
+            className="btn btn-primary btn-lg btn-block"
+            disabled={cart.length === 0 || unpricedManualCount > 0}
+            onClick={openPayment}
+          >
             Buat Pesanan <span className="small" style={{ opacity: 0.7 }}>(F9)</span>
           </button>
         </div>
@@ -827,7 +870,12 @@ export default function KasirPage() {
         onConfirm={checkout}
       />
 
-      <Modal open={showManual} title="Tambah Item Manual" subtitle="Untuk jasa atau barang tanpa kode." onClose={() => setShowManual(false)}>
+      <Modal
+        open={showManual}
+        title="Tambah Item Manual"
+        subtitle="Harga opsional; bisa diisi sekarang atau diubah nanti di keranjang."
+        onClose={() => setShowManual(false)}
+      >
         <div className="stack">
           <label className="field">
             <span>Nama item</span>
@@ -835,19 +883,31 @@ export default function KasirPage() {
               className="input"
               value={manual.name}
               onChange={(event) => setManual({ ...manual, name: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  addManual();
+                }
+              }}
               placeholder="mis. Jasa pasang"
               autoFocus
             />
           </label>
           <div className="form-grid">
             <label className="field">
-              <span>Harga</span>
+              <span>Harga (opsional)</span>
               <input
                 className="input"
                 inputMode="numeric"
                 value={manual.price}
                 onChange={(event) => setManual({ ...manual, price: digitsOnly(event.target.value) })}
-                placeholder="0"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    addManual();
+                  }
+                }}
+                placeholder="Bisa diisi nanti"
               />
             </label>
             <label className="field">
@@ -857,12 +917,27 @@ export default function KasirPage() {
                 inputMode="numeric"
                 value={manual.qty}
                 onChange={(event) => setManual({ ...manual, qty: digitsOnly(event.target.value) })}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    addManual();
+                  }
+                }}
+                onFocus={(event) => event.currentTarget.select()}
               />
             </label>
           </div>
+          <p className="small muted">
+            Harga boleh dikosongkan. Harga tetap bisa diisi atau diubah langsung di keranjang
+            sebelum pembayaran.
+          </p>
           <div className="form-actions">
-            <button type="button" className="btn btn-secondary" onClick={() => setShowManual(false)}>Batal</button>
-            <button type="button" className="btn btn-primary" onClick={addManual}>Tambahkan</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setShowManual(false)}>
+              Batal
+            </button>
+            <button type="button" className="btn btn-primary" onClick={addManual}>
+              Tambahkan
+            </button>
           </div>
         </div>
       </Modal>
