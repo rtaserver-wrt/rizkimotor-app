@@ -5,6 +5,15 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-06
+
+### Diperbaiki
+
+- Interaksi dan aksesibilitas antarmuka: backdrop drawer/sidebar kini memakai elemen tombol semantik (dengan dukungan tombol `Escape` untuk keranjang mobile), baris tabel **Transaksi** dan **Cetak Barcode** tidak lagi menggunakan `<tr onClick>` non-semantik, serta baris pratinjau barcode ditandai jelas dengan `.is-selected`.
+- Kontras warna dan tipografi: kartu produk/pembelian yang stoknya habis tidak lagi meredupkan seluruh kartu dengan `opacity`, label tanggal grafik dashboard dan teks mikro (`.pt-alt`, `.purchase-*`, label sel tabel mobile) dinaikkan agar terbaca jelas minimal 12 px dan lolos WCAG AA di tema terang maupun gelap.
+- Ukuran target sentuh dan tata letak responsif: tombol switch, chip sub-kategori, pil filter, opsi barcode, tautan baris, dan tombol ikon kini menjaga ukuran sentuh nyaman; tabel **Utang Piutang** dan **Cetak Barcode** tidak lagi meluap horizontal pada desktop maupun layar mobile `390px`, serta grid produk kasir tersusun 2 kolom pada layar sempit.
+- Menambahkan dukungan `prefers-reduced-motion` untuk animasi dan transisi UI di `App.css`, serta merapikan konsistensi tombol aksi dan bayangan di beberapa halaman modul.
+
 ## [0.6.0] - 2026-12-06
 
 ### Ditambahkan
